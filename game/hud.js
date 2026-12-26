@@ -104,7 +104,7 @@ export const ART = {
 };
 const STEPS = {
   cam: [
-    ['back', 'Step Back', 'Stand about 2 metres from the camera, facing it or side-on. It needs to see your head, hands and hips.'],
+    ['back', 'Step Back', 'Stand about 2 metres from the camera, side-on or facing it. It needs to see your head and shoulders.'],
     ['set', 'Set Up', 'Leave the club in the bag. Hold your empty hands together, low and still, as if you had one.'],
     ['swing', 'Swing', 'Swing back, then through. The ball goes by itself at the bottom of your swing.'],
     ['hands', 'Hands-Free Pause', 'Hold both hands above your head to pause or change club. In menus, raise one hand to point.'],
@@ -117,7 +117,7 @@ const STEPS = {
   ],
 };
 export const HOW = STEPS;
-const NOTES = { cam: 'Clear some space first. Speed, tempo and swing path are estimates. The video stays on this computer and is never shown or saved.', mouse: 'With a controller: the shoulder buttons change club, and Start pauses.' };
+const NOTES = { cam: 'Clear some space first. Speed and tempo are estimates, and webcam shots start straight. The video stays on this computer and is never shown or saved.', mouse: 'With a controller: the shoulder buttons change club, and Start pauses.' };
 const NS = 'http://www.w3.org/2000/svg';
 function drawing(name) {
   const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 240 150'); svg.setAttribute('aria-hidden', 'true');
