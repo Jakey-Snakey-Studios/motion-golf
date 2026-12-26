@@ -13,13 +13,13 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const median = a => { const s = [...a].sort((p, q) => p - q), n = s.length; return n ? (s[(n - 1) >> 1] + s[n >> 1]) / 2 : 0; };
 /* torso lengths and seconds */
 const R = {
-  low: -.6, ready: .3, rise: .5, apart: .8, fall: 3, dip: .6, end: 1.6, downMax: .75, backMin: .16, backMax: 5, lost: .5, finish: .9, again: .9,
+  low: -.42, ready: .3, rise: .5, apart: .8, fall: 3, dip: .6, end: 1.6, gentle: 1.4, rise2: .55, rise2In: .6, downMax: .75, backMin: .16, backMax: 5, lost: .5, finish: .9, again: .9,
   torso: .5, usual: 3.6, full: 1.25,
 };
 
 export class GolfSwing {
   constructor({ hand = 'right', onState, onSwing } = {}) { this.hand = hand; this.onState = onState; this.onSwing = onSwing; this.known = []; this.reset(); }
-  reset() { this.a = []; this.T = 0; this.Ts = []; this.w = this.last = null; this.base = -1.2; this.h = -1.2; this.lowAt = null; this.firedAt = this.sayT = this.no = -9; this.say = ''; this.finish = 0; this.view = 'front'; this.set('idle'); }
+  reset() { this.a = []; this.T = 0; this.Ts = []; this.w = this.last = this.wait = null; this.base = -1.2; this.h = -1.2; this.lowAt = null; this.firedAt = this.sayT = this.no = -9; this.say = ''; this.finish = 0; this.view = 'front'; this.set('idle'); }
   set(s) { if (s === this.state) return; this.state = s; this.onState?.(s); }
 
   /* what a full swing of this player reads as. Starts from real golfers' footage, then follows the player */
@@ -63,13 +63,18 @@ export class GolfSwing {
   step(s, t) {
     const S = this.state;
     if (S === 'impact' || S === 'through') { if (t - this.firedAt > .03) this.set('through'); this.finish = clamp((t - this.firedAt) / R.finish, 0, 1); if (this.finish >= 1) this.drop(); return; }
+    if (this.wait) {
+      /* a gentle swing looks like simply lowering the hands, until it carries on up the other side */
+      const q = this.wait; q.low = Math.min(q.low, s.h); if (s.h > q.low + R.rise2) { this.wait = null; return this.fire(t, q.swing, q.known); }
+      if (t - q.t > R.rise2In) { this.wait = null; this.lowAt = t - R.ready; this.set('idle'); } return;
+    }
     if (S === 'idle') {
       if (!this.isLow(s)) { this.lowAt = null; return; } this.lowAt ??= t; if (t - this.lowAt < R.ready || t - this.no < .3) return;
       this.set('address');
     }
     if (this.state === 'address') {
       const q = this.a.filter(o => o.t > t - .5 && this.isLow(o)); if (q.length > 2) { const b = median(q.map(o => o.h)); this.base = b; this.view = median(q.map(o => o.width)) > .5 ? 'front' : 'side'; }
-      if (s.h > Math.max(this.base + .28, R.low)) { this.w = { from: t, top: s.h, topT: t, a: this.a.filter(o => o.t > t - .6) }; this.set('back'); }
+      if (s.h > Math.max(this.base + .28, -.6)) { this.w = { from: t, top: s.h, topT: t, a: this.a.filter(o => o.t > t - .6) }; this.set('back'); }
       return;
     }
     const w = this.w; w.a.push(s); if (t - w.from > R.backMax) return this.drop();
@@ -92,12 +97,18 @@ export class GolfSwing {
     const upper = a.filter(o => o.t > w.from && o.h > this.base + H * .55 && o.t < t3), gaps = upper.filter(o => o.both > .3).map(o => o.gap).sort((p, q) => p - q), gap = gaps.length ? gaps[Math.floor(gaps.length * .3)] : 0, other = median(upper.map(o => Math.min(o.l, o.r))), start = this.start(a, H, top), back = Math.max(.1, top - start);
     /* a swing turns round the shoulders: they hardly drop. Bending down or squatting is no swing. And the hands are still quick just before the ball */
     const ys = a.filter(o => o.t > w.from - .1).map(o => o.sy), dip = (Math.max(...ys) - Math.min(...ys)) / this.T, t5 = at(.5), end = t5 === null || t5 >= t3 ? 9 : H * .2 / (t3 - t5);
-    const swing = dip < R.dip && end > R.end && H > R.rise && fall > R.fall && down < R.downMax && top - w.from + .1 > R.backMin && gap < R.apart && other > this.base + H * .35;
+    const quick = end > R.end && fall > R.fall, swing = dip < R.dip && H > R.rise && fall > R.gentle && down < R.downMax && top - w.from + .1 > R.backMin && gap < R.apart && other > this.base + H * .35;
     this.w = null; if (!swing) { this.why = { dip, end, H, fall, down, back: top - w.from, gap, other: other - this.base }; /* a waggle: still at the ball */ if (H <= R.rise) { this.set('address'); return; } this.no = now; this.lowAt = now; this.set('idle'); return; }
-    const speed = fall * R.torso, turn = clamp(H / R.full * 130, 20, 170), power = clamp(speed / this.usual(), .1, 1.15);
-    if (upper.length >= 2) { this.known.push({ speed: +speed.toFixed(2), turn: Math.round(turn) }); if (this.known.length > 16) this.known.shift(); }
+    const speed = fall * R.torso, turn = clamp(H / R.full * 130, 20, 170), gap2 = median(a.slice(1).map((o, i) => o.t - a[i].t)), raw = clamp(speed / this.usual(), .1, 1.15),
+      /* a slow camera sees three or four pictures of the way down, so its speed jumps about: lean half on how far the hands went */
+      power = gap2 > .05 ? clamp(raw * .5 + clamp(turn / 100, .3, 1) * .5, .1, 1.15) : raw;
+    const known = upper.length >= 2 && { speed: +speed.toFixed(2), turn: Math.round(turn) }, out = { power, path: 0, face: null, tempo: clamp(back / down, .5, 9), back, down, source: 'cam', t: hit, speed, turn, view: this.view, sure: clamp(upper.length / 6, 0, 1) };
+    if (quick) this.fire(now, out, known); else this.wait = { t: now, low: a[a.length - 1].h, swing: out, known };
+  }
+  fire(now, swing, known) {
+    if (known) { this.known.push(known); if (this.known.length > 16) this.known.shift(); }
     this.firedAt = now; this.finish = 0; this.set('impact');
-    this.onSwing?.({ power, path: 0, face: null, tempo: clamp(back / down, .5, 9), back, down, source: 'cam', t: hit, speed, turn, view: this.view, sure: clamp(upper.length / 6, 0, 1) });
+    this.onSwing?.(swing);
   }
   /* when the hands set off: a line through the way up, carried back to the ball */
   start(a, H, top) { let t1 = null, t2 = null; for (let i = 1; i < a.length && a[i].t <= top; i++) { const c = k => a[i - 1].h < this.base + H * k && a[i].h >= this.base + H * k; if (c(.2)) t1 = this.when(a[i - 1], a[i], this.base + H * .2); if (c(.6)) t2 = this.when(a[i - 1], a[i], this.base + H * .6); } return t1 === null || t2 === null || t2 <= t1 ? a[0].t : t1 - (t2 - t1) * .75; }
@@ -106,10 +117,10 @@ export class GolfSwing {
   blind(t) {
     const gone = this.last ? t - this.last.t : 9, w = this.w;
     if (this.state === 'impact' || this.state === 'through') { this.finish = clamp((t - this.firedAt) / R.finish, 0, 1); if (this.finish >= 1) this.drop(); return; }
-    if (this.state === 'down' && w.a.length > 2) { const q = w.a[w.a.length - 1], p = w.a[w.a.length - 2], v = (q.h - p.h) / (q.t - p.t); if (v < -2 && q.h + v * (t - q.t) <= this.base + .1) { const hit = q.t + (this.base + .1 - q.h) / v; w.a.push({ ...q, t, h: this.base }); return this.arrive(t, hit); } }
+    if (this.state === 'down' && w && w.a.length > 2) { const q = w.a[w.a.length - 1], p = w.a[w.a.length - 2], v = (q.h - p.h) / (q.t - p.t); if (v < -2 && q.h + v * (t - q.t) <= this.base + .1) { const hit = q.t + (this.base + .1 - q.h) / v; w.a.push({ ...q, t, h: this.base }); return this.arrive(t, hit); } }
     if (gone > R.lost && this.state !== 'idle') this.drop(); if (this.state === 'idle' && gone > .6) this.tell('Stand Where The Camera Can See You', t);
   }
-  drop() { this.w = null; this.lowAt = null; this.finish = 0; this.set('idle'); }
+  drop() { this.w = this.wait = null; this.lowAt = null; this.finish = 0; this.set('idle'); }
 
   /* one plain sentence for the player */
   advise(s, lm) {

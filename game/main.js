@@ -45,7 +45,10 @@ function swingState(s, from) {
   if (s === 'down') A.whoosh(clamp((from === 'mouse' ? mouse.top / Math.max(.05, mouse.far) : -body.pose.angle / 110) || .8, .2, 1));
 }
 function swung(s) {
-  if (G.phase !== 'ready' || hud.busy || hud.mode !== s.source) return;
+  if (hud.busy || hud.mode !== s.source) return;
+  /* a webcam player who swings again while the last ball is still out gets a new one at once: its numbers are kept, and no swing is ever ignored */
+  if (s.source === 'cam' && (G.phase === 'done' || G.phase === 'fly' && G.t > .8)) { if (G.phase === 'fly') finish(); teeUp(true); }
+  if (G.phase !== 'ready') return;
   const c = clubById(G.club), hit = strike(c, { ...s, hand: hud.settings.hand }), fl = simulate({ speed: hit.speed, vla: hit.vla, hla: hit.hla, back: hit.back, side: hit.side, from: BALL });
   A.strikeSound(c, hit, hit.clubSpeed); A.duck(.55); keep();
   G.shot = { swing: s, strike: hit, flight: fl, club: c.id }; G.t = 0; G.next = 0; G.phase = 'fly'; G.endAt = Math.max(1.2, Math.min(fl.time, fl.land.t + 3.2)); follow.on = false; hud.hint('');
@@ -112,7 +115,7 @@ let cursor = ''; const point = c => { if (c !== cursor) { cursor = c; canvas.sty
 
 /* ---------- webcam ---------- */
 const video = document.createElement('video'); video.muted = video.playsInline = true;
-const track = { lm: null, ms: 0, n: 0, seen: -9, on: '' }; let marker = null, mini = null, lastV = -1, upSince = 0, asleep = false, opening = null;
+const track = { lm: null, ms: 0, n: 0, seen: -9, on: '', at: 0, gap: .033, tip: 0 }; let marker = null, mini = null, lastV = -1, upSince = 0, asleep = false, opening = null;
 const view = document.createElement('div'); view.id = 'view'; view.hidden = true; view.setAttribute('aria-label', 'Your Movement'); document.body.append(view);
 const hands = createHands({ root: () => hud.root(), skip: hud.handsSkip, onAim: () => A.ui('hover'), onPress: () => {} });
 async function webcam(say) { try { return await (opening ||= openCam(say)); } finally { opening = null; } }
@@ -145,6 +148,8 @@ function onPose(lm, wl, t) {
   if (lm) { track.seen = T; mini?.pose(lm, wl); }
   if (hud.busy || hud.mode !== 'cam') { upSince = 0; return; }
   if (lm && apartUp(lm)) { upSince ||= t; if (t - upSince > .8) { upSince = 0; body.reset(); hud.pause(); return; } } else upSince = 0;
+  /* a dim room makes a webcam slow down to 15 or even 10 pictures a second. Say so once, for a few seconds */
+  const gap = t - track.at; track.at = t; if (gap > 0 && gap < .5) { track.gap += (gap - track.gap) * .05; if (track.gap > .05 && G.phase === 'ready') track.tip += gap; }
   body.push(lm ? { t, wl, lm } : { t });
 }
 /* both hands over the head and apart. At the top of a swing and at the finish the hands are together, so those never pause */
@@ -169,7 +174,7 @@ function fly(dt) {
 function hints() {
   let t = '', tone = ''; const ph = G.phase;
   if (hud.mode === 'mouse') { if (ph === 'ready' && mouse.state === 'address' && G.low) { t = 'Start Higher Up The Screen'; tone = 'warn'; } else if (ph === 'ready' && !history.length) t = mouse.state === 'idle' ? 'Hold The Left Button And Pull Back' : mouse.state === 'address' ? 'Pull Back' : ''; }
-  else if (hud.mode === 'cam' && ph === 'ready') { if (T - track.seen > 1) { t = 'Step Into View'; tone = 'warn'; } else t = body.hint || (body.pose.ready ? 'Ready' : ''); }
+  else if (hud.mode === 'cam' && ph === 'ready') { if (T - track.seen > 1) { t = 'Step Into View'; tone = 'warn'; } else t = body.hint || (body.pose.ready ? 'Ready' : ''); if (track.gap > .05 && track.tip < 6 && t !== 'Step Into View') { t = 'Turn On More Light. Your Camera Is Running Slowly'; tone = 'warn'; } }
   if (ph === 'done') return; const k = t + tone; if (k !== shown) { shown = k; hud.hint(t, tone); }
 }
 function camera(dt) {
