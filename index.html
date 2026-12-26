@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>Motion Golf</title><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preload" href="assets/fonts/Limelight-Regular.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="assets/fonts/Righteous-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="ui.css"></head><body data-screen="load">
+<canvas id="c"></canvas>
+
+<div id="hud" hidden>
+  <section id="map" class="panel" aria-label="Recent Shots" hidden><h3>Recent Shots</h3><canvas id="mapC"></canvas><p id="mapF"></p></section>
+  <section id="live" aria-label="Ball In Flight" hidden><p><span>Distance</span><b id="lD">0</b><i id="lDu"></i></p><p><span>Height</span><b id="lH">0</b><i id="lHu"></i></p></section>
+  <section id="card" class="panel" aria-label="Last Shot" hidden><header><h3>Last Shot</h3><b id="cName"></b></header><dl id="cGrid"></dl><p id="cNote"></p></section>
+  <div id="chip"><button id="cPrev" aria-label="Previous Club">&lt;</button><button id="cOpen"><b id="cClub"></b><span id="cCarry"></span></button><button id="cNext" aria-label="Next Club">&gt;</button></div>
+  <p id="hint" role="status" hidden></p>
+  <button id="bPause">Pause</button>
+</div>
+
+<main id="menu" hidden>
+  <h1>Motion Golf</h1>
+  <p id="tagline">Pick a club, take a swing, watch it fly.</p>
+  <nav id="mGo"><button class="go" id="goCam"><b>Play With Webcam</b><span id="goSay"></span></button><button id="goMouse"><b>Play With Mouse</b></button></nav>
+  <nav id="mMore"><button id="bHow">How To Play</button><button id="bSet">Settings</button><button id="bCred">Credits</button><button id="bFull" class="full">Full Screen</button></nav>
+</main>
+
+<dialog id="pause" aria-labelledby="pT"><h2 id="pT">Paused</h2>
+  <div class="stack"><button class="go" id="pGo">Resume</button><button id="pClub">Change Club</button><button id="pHow">How To Play</button><button id="pSet">Settings</button><button id="pMenu">Main Menu</button></div></dialog>
+
+<dialog id="clubs" aria-labelledby="kT"><h2 id="kT">Choose A Club</h2><div id="kList"></div><div class="row"><button id="kNo">Back</button></div></dialog>
+
+<dialog id="set" aria-labelledby="sT"><h2 id="sT">Settings</h2>
+  <div class="line"><label for="vMusic">Music</label><div><button id="musicDown" aria-label="Music Down">-</button><input type="range" id="vMusic" min="0" max="1" step="0.1"><button id="musicUp" aria-label="Music Up">+</button></div></div>
+  <div class="line"><label for="vSfx">Sounds</label><div><button id="sfxDown" aria-label="Sounds Down">-</button><input type="range" id="vSfx" min="0" max="1" step="0.1"><button id="sfxUp" aria-label="Sounds Up">+</button></div></div>
+  <div class="line"><span>Swinging Side</span><div id="sHand"><button data-k="right">Right-Handed</button><button data-k="left">Left-Handed</button></div></div>
+  <div class="line"><span>Distances</span><div id="sUnits"><button data-k="yd">Yards</button><button data-k="m">Metres</button></div></div>
+  <div class="line" hidden style="display:none"><span>Aim Help</span><div id="sAim"><button data-k="on">On</button><button data-k="off">Off</button></div></div>
+  <div class="row"><button class="go" id="sNo">Done</button><button id="sFull" class="full">Full Screen</button></div></dialog>
+
+<dialog id="how" aria-labelledby="hT"><header><h2 id="hT">How To Play</h2><div id="hTabs"><button data-k="cam">Webcam</button><button data-k="mouse">Mouse</button></div></header>
+  <ol id="hSteps"></ol><p id="hNote"></p>
+  <div class="row"><button class="go" id="hGo"></button><button id="hNo">Back</button></div></dialog>
+
+<dialog id="cred" aria-labelledby="rT"><h2 id="rT">Credits</h2><div id="rList" tabindex="0" role="region" aria-label="Credits List"></div>
+  <div class="row"><button class="go" id="rNo">Back</button><button id="rUp">Scroll Up</button><button id="rDown">Scroll Down</button></div></dialog>
+
+<dialog id="oops" aria-labelledby="eT"><h2 id="eT"></h2><p id="eD"></p>
+  <div class="row"><button class="go" id="eGo">Try Again</button><button id="eMouse">Play With Mouse</button><button id="eNo">Back</button></div></dialog>
+
+<div id="load"><h1>Motion Golf</h1><div class="bar" id="loadBar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><p id="loadT">Setting Up The Range</p><button id="again" class="go" hidden>Try Again</button></div>
+<script>
+/* Before the game code runs, the bar counts the files as they arrive. hud.js takes over from the same spot, so it never runs backwards. */
+(() => {
+  const bar = document.querySelector('#loadBar i'); let n = 0, taken = false;
+  const at = () => Math.min(.15, n * .008);
+  const o = new PerformanceObserver(l => { n += l.getEntries().length; if (!taken) bar.style.width = at() * 100 + '%'; });
+  o.observe({ type: 'resource', buffered: true });
+  window.bootBar = () => { taken = true; o.disconnect(); return at(); };
+  document.getElementById('again').onclick = () => location.reload();
+  window.loadFailed = text => { document.getElementById('load').classList.add('bad'); document.getElementById('loadT').textContent = text || 'The game could not load. Check your connection, then try again.'; document.getElementById('again').hidden = false; };
+  window.addEventListener('error', () => { if (!taken) window.loadFailed(); });
+})();
+</script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/jsm/"}}</script>
+<script type="module" src="./game/main.js" onerror="loadFailed()"></script></body></html>

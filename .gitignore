@@ -1,0 +1,14 @@
+# Only the game itself is published. Everything else in this folder stays on the computer.
+/*
+!/.gitignore
+!/.nojekyll
+!/README.md
+!/CREDITS.md
+!/index.html
+!/ui.css
+!/hands.js
+!/webcam.js
+!/game/
+!/lib/
+!/assets/
+/lib/ammo.*
