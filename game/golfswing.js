@@ -99,9 +99,9 @@ export class GolfSwing {
     const ys = a.filter(o => o.t > w.from - .1).map(o => o.sy), dip = (Math.max(...ys) - Math.min(...ys)) / this.T, t5 = at(.5), end = t5 === null || t5 >= t3 ? 9 : H * .2 / (t3 - t5);
     const quick = end > R.end && fall > R.fall, swing = dip < R.dip && H > R.rise && fall > R.gentle && down < R.downMax && top - w.from + .1 > R.backMin && gap < R.apart && other > this.base + H * .35;
     this.w = null; if (!swing) { this.why = { dip, end, H, fall, down, back: top - w.from, gap, other: other - this.base }; /* a waggle: still at the ball */ if (H <= R.rise) { this.set('address'); return; } this.no = now; this.lowAt = now; this.set('idle'); return; }
-    const speed = fall * R.torso, turn = clamp(H / R.full * 130, 20, 170), gap2 = median(a.slice(1).map((o, i) => o.t - a[i].t)), raw = clamp(speed / this.usual(), .1, 1.15),
+    const speed = fall * R.torso, turn = clamp(H / R.full * 130, 20, 170), gap2 = median(a.slice(1).map((o, i) => o.t - a[i].t)), /* never past the distance printed for the club: the camera can't measure the extra */ raw = clamp(speed / this.usual(), .1, 1),
       /* a slow camera sees three or four pictures of the way down, so its speed jumps about: lean half on how far the hands went */
-      power = gap2 > .05 ? clamp(raw * .5 + clamp(turn / 100, .3, 1) * .5, .1, 1.15) : raw;
+      power = gap2 > .05 ? clamp(raw * .5 + clamp(turn / 100, .3, 1) * .5, .1, 1) : raw;
     const known = upper.length >= 2 && { speed: +speed.toFixed(2), turn: Math.round(turn) }, out = { power, path: 0, face: null, tempo: clamp(back / down, .5, 9), back, down, source: 'cam', t: hit, speed, turn, view: this.view, sure: clamp(upper.length / 6, 0, 1) };
     if (quick) this.fire(now, out, known); else this.wait = { t: now, low: a[a.length - 1].h, swing: out, known };
   }

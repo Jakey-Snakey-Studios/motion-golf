@@ -204,7 +204,7 @@ export function createHud({ clubs = [], club, settings, credits = [], store = st
   }
 
   /* ---- clubs ---- */
-  const about = c => { const d = num(c?.carryYd); return !(d > 0) ? '' : `About ${cfg.units === 'm' ? Math.round(d / YD) + ' m' : Math.round(d) + ' yd'}`; };
+  const about = c => { const d = num(c?.carryYd); return !(d > 0) ? '' : `Carries ${cfg.units === 'm' ? Math.round(d / YD) + ' m' : Math.round(d) + ' yd'}`; };
   function chip() { if (!current) return; text('cClub', current.name); text('cCarry', about(current)); }
   function setClub(id, tell) { const c = clubs.find(q => q.id === id); if (!c || c === current) return; current = c; chip(); map(); if (tell) onClub(c.id); }
   function step(n) { if (!clubs.length || flying) return; setClub(clubs[clamp(clubs.indexOf(current) + n, 0, clubs.length - 1)].id, true); onUi('hover'); }
