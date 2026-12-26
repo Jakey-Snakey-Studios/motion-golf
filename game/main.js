@@ -131,20 +131,17 @@ async function openCam(say) {
     st.getVideoTracks()[0].addEventListener('ended', () => { if (video.srcObject !== st) return; track.lm = null; hands.off(); body.reset(); if (hud.mode === 'cam') hud.camera('Lost'); });
     say('Loading Swing Tracking'); const { createMini } = await import('./mini.js'); mini ||= await createMini(R);
     if (!marker) {
-      const { FilesetResolver, PoseLandmarker } = await import('../lib/vision_bundle.mjs'), files = await FilesetResolver.forVisionTasks('./lib/wasm');
-      const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: './lib/pose_landmarker_lite.task', delegate }, runningMode: 'VIDEO', numPoses: 1 });
-      try { marker = await make('GPU'); track.on = 'GPU'; } catch { marker = await make('CPU'); track.on = 'CPU'; }
+      const { createTracker } = await import('./tracker.js'); marker = await createTracker({ page: Q.has('onpage'), onPose: (lm, wl, t) => { track.ms = marker.ms; track.n++; if (video.srcObject && !asleep) onPose(lm, wl, t); } }); track.on = marker.on;
       pump();
     }
     return true;
   } catch (e) { st?.getTracks().forEach(t => t.stop()); video.srcObject = null; throw e; }
 }
 /* mouse play needs no camera: switch it off, light and all */
-function closeCam() { video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; track.lm = null; hands.off(); body.reset(); }
+function closeCam() { marker?.drop(); video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; track.lm = null; hands.off(); body.reset(); }
 function pump(now, meta) {
   video.requestVideoFrameCallback(pump); if (asleep || video.readyState < 2 || video.currentTime === lastV) return; lastV = video.currentTime;
-  const t = performance.now(); let r; try { r = marker.detectForVideo(video, t); } catch (e) { console.error(e); return; } track.ms += (performance.now() - t - track.ms) * .1; track.n++;
-  onPose(r.landmarks[0], r.worldLandmarks[0], meta?.mediaTime ?? t / 1000);
+  marker.look(video, meta?.mediaTime ?? performance.now() / 1000);
 }
 /* one camera picture: menus first, then the pause sign, then the swing. Times are when the camera took it */
 function onPose(lm, wl, t) {
