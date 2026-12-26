@@ -15,17 +15,25 @@ const median = a => { const s = [...a].sort((p, q) => p - q), n = s.length; retu
 const R = {
   low: -.42, ready: .3, rise: .5, apart: .8, fall: 3, dip: .6, end: 1.6, gentle: 1.4, rise2: .55, rise2In: .6, downMax: .75, backMin: .16, backMax: 5, lost: .5, finish: .9, again: .9,
   torso: .5, usual: 3.6, full: 1.25,
+  /* how sure the learned reader (swingnet.js) must be: when the rules saw a clear swing, a doubtful one, or none at all */
+  lo: .25, mid: .45, hi: .85,
 };
 
 export class GolfSwing {
-  constructor({ hand = 'right', onState, onSwing } = {}) { this.hand = hand; this.onState = onState; this.onSwing = onSwing; this.known = []; this.reset(); }
-  reset() { this.a = []; this.T = 0; this.Ts = []; this.w = this.last = this.wait = null; this.base = -1.2; this.h = -1.2; this.lowAt = null; this.firedAt = this.sayT = this.no = -9; this.say = ''; this.finish = 0; this.view = 'front'; this.set('idle'); }
+  constructor({ hand = 'right', onState, onSwing, net = null } = {}) { this.net = net; this.ease = 1; this.own = this.learn = null; this.hand = hand; this.onState = onState; this.onSwing = onSwing; this.known = []; this.reset(); }
+  reset() { this.net?.reset(); this.p = 0; this.ps = []; this.a = []; this.T = 0; this.Ts = []; this.w = this.last = this.wait = null; this.base = -1.2; this.h = -1.2; this.lowAt = null; this.firedAt = this.sayT = this.no = -9; this.say = ''; this.finish = 0; this.view = 'front'; this.set('idle'); }
   set(s) { if (s === this.state) return; this.state = s; this.onState?.(s); }
 
   /* what a full swing of this player reads as. Starts from real golfers' footage, then follows the player */
-  usual() { const f = this.known.filter(s => s.turn > 100).map(s => s.speed), n = f.length * 1.5; return (R.usual + median(f) * n) / (1 + n); }
-  toJSON() { return { v: 3, known: this.known }; }
-  calibrate(j) { this.known = (j?.v === 3 && Array.isArray(j.known) ? j.known : []).filter(s => s && s.speed > .5 && s.speed < 20 && s.turn > 0 && s.turn < 260).map(s => ({ speed: +s.speed, turn: +s.turn })).slice(-16); return this; }
+  usual() { const o = this.own, f = this.known.filter(s => s.turn > (o ? o.turn * .8 : 100)).map(s => s.speed), n = f.length * (o ? .5 : 1.5); return ((o ? o.speed : R.usual) + median(f) * n) / (1 + n); }
+  toJSON() { return { v: 3, known: this.known, own: this.own }; }
+  /* practice swings: the reader is easier to please, and remembers this player's speed, height and how sure it was */
+  practise(n = 3, done) { this.learn = { n, done, got: [] }; this.ease = .5; }
+  settle() {
+    const g = this.learn?.got ?? [], done = this.learn?.done; this.learn = null; if (g.length) { const m = k => +median(g.map(q => q[k])).toFixed(2); this.own = { speed: m('speed'), turn: m('turn'), sure: +Math.min(...g.map(q => q.p)).toFixed(2) }; this.known = []; }
+    this.ease = this.own ? clamp(this.own.sure / .8, .6, 1) : 1; done?.(g.length);
+  }
+  calibrate(j) { const o = j?.own; this.own = o && o.speed > .3 && o.speed < 20 && o.turn > 15 && o.turn < 260 ? { speed: +o.speed, turn: +o.turn, sure: clamp(+o.sure || .8, 0, 1) } : null; this.ease = this.own ? clamp(this.own.sure / .8, .6, 1) : 1; this.known = (j?.v === 3 && Array.isArray(j.known) ? j.known : []).filter(s => s && s.speed > .5 && s.speed < 20 && s.turn > 0 && s.turn < 260).map(s => ({ speed: +s.speed, turn: +s.turn })).slice(-16); return this; }
 
   /* for the drawn club: k runs 0..1 inside each phase, angle in degrees from address, negative on the way back */
   get pose() {
@@ -45,7 +53,23 @@ export class GolfSwing {
     const p = this.last; this.last = s; this.a.push(s); while (this.a[0].t < t - 6) this.a.shift();
     /* somebody else stepped in, or the player walked: start again */
     if (p && this.state !== 'through' && this.state !== 'impact' && Math.abs(s.cx - p.cx) > (.6 + 3 * (t - p.t)) * s.T * s.wide) this.drop();
-    this.h = s.h; this.step(s, t); this.advise(s, sample.lm);
+    this.h = s.h;
+    if (this.net) { /* hands that have hardly moved for a second can't have swung: no need to ask */ let lo = s.h, hi = s.h; for (let i = this.a.length - 1; i >= 0 && this.a[i].t > t - 1.2; i--) { lo = Math.min(lo, this.a[i].h); hi = Math.max(hi, this.a[i].h); } this.p = this.net.push(t, sample.lm, sample.asp, hi - lo > .3); this.ps.push({ t, p: this.p }); while (this.ps[0].t < t - .2) this.ps.shift(); }
+    if (this.learn) { const g = this.learn.got, q = g[g.length - 1]; if (q && t - q.t < .3) q.p = Math.max(q.p, this.p); else if (g.length >= this.learn.n) this.settle(); }
+    this.step(s, t); if (this.net && this.p >= this.need(R.hi) && !this.wait && this.state !== 'impact' && this.state !== 'through' && t - this.firedAt > R.again) this.trust(s, t);
+    this.advise(s, sample.lm);
+  }
+  /* the surest the learned reader has been in the last moment, and what it takes. A player who has done the practice swings gets their own mark */
+  get peak() { return Math.max(0, ...this.ps.map(q => q.p)); }
+  need(v) { return v * this.ease; }
+  /* the learned reader saw a swing the rules did not follow: take the numbers from the last moments */
+  trust(s, t) {
+    const a = this.a.filter(o => o.t > t - 1.7); let i = 0; for (let k = 0; k < a.length; k++) if (a[k].t > t - 1 && a[k].h >= a[i].h || a[i].t <= t - 1) i = k; let j = i; for (let k = i; k < a.length; k++) if (a[k].h < a[j].h) j = k;
+    const base = a[j].h, H = a[i].h - base; if (j === i || H < .35) return; let f = i; while (f > 0 && a[f - 1].h > base + .2 * H) f--;
+    this.base = base; this.w = { from: a[f].t - .01, top: a[i].h, topT: a[i].t, a: this.a.filter(o => o.t > a[f].t - .6 && o.t <= a[j].t) }; 
+    /* the lowest point falls between two pictures: a curve through the three lowest says where */
+    let low = a[j].t; const l = a[j - 1], r = a[j + 1]; if (l && r) { const y0 = l.h - base, y1 = r.h - base, x0 = l.t - low, x1 = r.t - low, k = (y1 / x1 - y0 / x0) / (x1 - x0); if (k > 0) low = clamp(low - (y0 / x0 - k * x0) / (2 * k), l.t, r.t); }
+    const m = this.measure(low); this.w = null; this.fire(t, m.out, m.known);
   }
   read({ t, lm }) {
     if (!lm || !lm[24]) return null; const v = i => lm[i].visibility ?? 1, sy = (lm[11].y + lm[12].y) / 2, cx = (lm[11].x + lm[12].x) / 2; if (![sy, cx, lm[15].y, lm[16].y, lm[23].y].every(Number.isFinite)) return null;
@@ -65,7 +89,7 @@ export class GolfSwing {
     if (S === 'impact' || S === 'through') { if (t - this.firedAt > .03) this.set('through'); this.finish = clamp((t - this.firedAt) / R.finish, 0, 1); if (this.finish >= 1) this.drop(); return; }
     if (this.wait) {
       /* a gentle swing looks like simply lowering the hands, until it carries on up the other side */
-      const q = this.wait; q.low = Math.min(q.low, s.h); if (s.h > q.low + R.rise2) { this.wait = null; return this.fire(t, q.swing, q.known); }
+      const q = this.wait; q.low = Math.min(q.low, s.h); const up = s.h > q.low + R.rise2, k = this.peak; if (this.net ? k >= this.need(R.mid) || (q.quick || up) && k >= this.need(R.lo) : up) { this.wait = null; return this.fire(t, q.swing, q.known); }
       if (t - q.t > R.rise2In) { this.wait = null; this.lowAt = t - R.ready; this.set('idle'); } return;
     }
     if (S === 'idle') {
@@ -91,6 +115,11 @@ export class GolfSwing {
   when(p, s, y) { return s.h === p.h ? s.t : p.t + (s.t - p.t) * clamp((y - p.h) / (s.h - p.h), 0, 1); }
 
   arrive(now, hit) {
+    const w = this.w, { out, known, swing, quick, H, why } = this.measure(hit);
+    this.w = null; if (!swing) { this.why = why; /* a waggle: still at the ball */ if (H <= R.rise) { this.set('address'); return; } this.no = now; this.lowAt = now; this.set('idle'); return; }
+    if (quick && (!this.net || this.peak >= this.need(R.lo))) this.fire(now, out, known); else this.wait = { t: now, low: w.a[w.a.length - 1].h, swing: out, known, quick };
+  }
+  measure(hit) {
     const w = this.w, a = w.a, H = w.top - this.base, at = k => { const y = this.base + H * k; for (let i = a.length - 1; i > 0; i--) if (a[i - 1].h >= y && a[i].h < y) return this.when(a[i - 1], a[i], y); return null; };
     /* the fast middle of the way down gives the speed: from 80% to 30% of the height */
     const t8 = at(.8) ?? w.topT, t3 = at(.3) ?? hit, fall = Math.min(14, H * .5 / Math.max(.03, t3 - t8)), top = clamp(t8 - (t3 - t8) * .8, w.from, hit - .05), down = hit - top;
@@ -98,15 +127,15 @@ export class GolfSwing {
     /* a swing turns round the shoulders: they hardly drop. Bending down or squatting is no swing. And the hands are still quick just before the ball */
     const ys = a.filter(o => o.t > w.from - .1).map(o => o.sy), dip = (Math.max(...ys) - Math.min(...ys)) / this.T, t5 = at(.5), end = t5 === null || t5 >= t3 ? 9 : H * .2 / (t3 - t5);
     const quick = end > R.end && fall > R.fall, swing = dip < R.dip && H > R.rise && fall > R.gentle && down < R.downMax && top - w.from + .1 > R.backMin && gap < R.apart && other > this.base + H * .35;
-    this.w = null; if (!swing) { this.why = { dip, end, H, fall, down, back: top - w.from, gap, other: other - this.base }; /* a waggle: still at the ball */ if (H <= R.rise) { this.set('address'); return; } this.no = now; this.lowAt = now; this.set('idle'); return; }
     const speed = fall * R.torso, turn = clamp(H / R.full * 130, 20, 170), gap2 = median(a.slice(1).map((o, i) => o.t - a[i].t)), /* never past the distance printed for the club: the camera can't measure the extra */ raw = clamp(speed / this.usual(), .1, 1),
       /* a slow camera sees three or four pictures of the way down, so its speed jumps about: lean half on how far the hands went */
-      power = gap2 > .05 ? clamp(raw * .5 + clamp(turn / 100, .3, 1) * .5, .1, 1) : raw;
+      power = gap2 > .05 ? clamp(raw * .5 + clamp(turn / (this.own ? Math.max(50, this.own.turn) : 100), .3, 1) * .5, .1, 1) : raw;
     const known = upper.length >= 2 && { speed: +speed.toFixed(2), turn: Math.round(turn) }, out = { power, path: 0, face: null, tempo: clamp(back / down, .5, 9), back, down, source: 'cam', t: hit, speed, turn, view: this.view, sure: clamp(upper.length / 6, 0, 1) };
-    if (quick) this.fire(now, out, known); else this.wait = { t: now, low: a[a.length - 1].h, swing: out, known };
+    return { out, known, swing, quick, H, why: { dip, end, H, fall, down, back: top - w.from, gap, other: other - this.base } };
   }
   fire(now, swing, known) {
-    if (known) { this.known.push(known); if (this.known.length > 16) this.known.shift(); }
+    if (this.learn && this.learn.got.length < this.learn.n) { this.learn.got.push({ t: now, speed: swing.speed, turn: swing.turn, p: this.peak }); swing.practice = this.learn.got.length; }
+    else if (known) { this.known.push(known); if (this.known.length > 16) this.known.shift(); }
     this.firedAt = now; this.finish = 0; this.set('impact');
     this.onSwing?.(swing);
   }

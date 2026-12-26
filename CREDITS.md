@@ -49,3 +49,4 @@ Every CC BY asset goes here before it is used.
 - "Backbay Lounge", "Bossa Antigua", "Airport Lounge", "Lobby Time", "George Street Shuffle", "Smooth Lovin" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/
 - Other golf, crowd and nature recordings from Freesound, CC0. Full list: assets/snd/SOURCES.md. All recordings were cut, filtered and levelled
 - Lettering: Limelight and Righteous, SIL Open Font License 1.1 (assets/fonts/OFL.txt)
+- Swing reader learned from joint positions tracked in the Penn Action Dataset: Weiyu Zhang, Menglong Zhu, Konstantinos Derpanis, "From Actemes to Action: A Strongly-supervised Representation for Detailed Action Understanding", ICCV 2013, http://dreamdragon.github.io/PennAction/. No footage is included

@@ -137,7 +137,7 @@ function storage() { try { return globalThis.localStorage ?? null; } catch { ret
 function make(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
 function text(id, t) { const e = $(id); if (e.textContent !== t) e.textContent = t; }
 
-export function createHud({ clubs = [], club, settings, credits = [], store = storage(), onClub = () => {}, onPlay = () => {}, onPause = () => {}, onSetting = () => {}, onMenu = () => {}, onUi = () => {} } = {}) {
+export function createHud({ clubs = [], club, settings, credits = [], store = storage(), onClub = () => {}, onPlay = () => {}, onPause = () => {}, onSetting = () => {}, onMenu = () => {}, onUi = () => {}, onPractice = () => {} } = {}) {
   let saved = {}; try { saved = JSON.parse(store?.getItem(KEY)) || {}; } catch { /* a damaged save just means the defaults */ }
   const cfg = clean({ ...DEFAULTS, ...settings, ...saved }), shots = [], timers = {};
   let base = 'load', mode = '', paused = false, current = clubs.find(c => c.id === club) ?? clubs.find(c => /7.?iron/i.test(c.name)) ?? clubs[0] ?? null, tab = 'cam', ask = 0, wanted = '', retry = null, shownK = 0, flying = false, askedFull = false, failed = false, had = false;
@@ -159,7 +159,7 @@ export function createHud({ clubs = [], club, settings, credits = [], store = st
   /* ---- opening and closing ---- */
   function mark() { document.body.dataset.screen = base; if (open()) document.body.dataset.open = open(); else delete document.body.dataset.open; }
   function setPaused(v) { if (v === paused) return; paused = v; onPause(v); }
-  function lift(id, focus) { const d = $(id); if (!d.open) d.showModal(); mark(); ($(focus) ?? d.querySelector('.go') ?? d.querySelector('button'))?.focus({ preventScroll: true }); }
+  function lift(id, focus) { const d = $(id); if (id === 'pause') $('pTry').hidden = mode !== 'cam'; if (!d.open) d.showModal(); mark(); ($(focus) ?? d.querySelector('.go') ?? d.querySelector('button'))?.focus({ preventScroll: true }); }
   function shut(id) { const d = $(id); if (d.open) d.close(); after(id); }
   /* runs once a panel is gone, however it was closed */
   function after(id) {
@@ -306,7 +306,7 @@ export function createHud({ clubs = [], club, settings, credits = [], store = st
   const on = (id, fn, sound = 'press') => { $(id).addEventListener('click', () => { if (sound) onUi(sound); fn(); }); }, choose = (id, fn) => $(id).addEventListener('click', e => { const b = e.target.closest('button'); if (b) { onUi('press'); fn(b.dataset.k); } });
   on('goCam', () => start('cam'), 'confirm'); on('goMouse', () => start('mouse'), 'confirm'); on('bHow', () => how()); on('bSet', () => show('set')); on('bCred', () => show('cred'));
   for (const b of document.querySelectorAll('.full')) b.addEventListener('click', () => { onUi('press'); full(); });
-  on('pGo', () => shut('pause')); on('pClub', pick); on('pHow', () => how()); on('pSet', () => show('set')); on('pMenu', toMenu); on('bPause', pause);
+  on('pGo', () => shut('pause')); on('pClub', pick); on('pTry', () => { shut('pause'); onPractice(); }); on('pHow', () => how()); on('pSet', () => show('set')); on('pMenu', toMenu); on('bPause', pause);
   on('cPrev', () => { step(-1); document.activeElement?.blur?.(); }, ''); on('cNext', () => { step(1); document.activeElement?.blur?.(); }, ''); on('cOpen', pick);
   choose('kList', id => { setClub(id, true); if (paused) { $('clubs').close(); shut('pause'); } else shut('clubs'); }); on('kNo', () => shut('clubs'), 'back');
   on('musicDown', () => nudge('music', -1)); on('musicUp', () => nudge('music', 1)); on('sfxDown', () => nudge('sfx', -1)); on('sfxUp', () => nudge('sfx', 1));

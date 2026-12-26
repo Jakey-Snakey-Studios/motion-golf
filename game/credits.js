@@ -10,5 +10,6 @@ export const CREDITS = [
     by('Potted Palm', 'AllQuad', sk('92f75abd656049608248cf76a8c88136')), by('Monstera Deliciosa', 'Giora', sk('1ab9bf841df04c07b1819be596327629')), by('Pine Tree', 'Wenedi', sk('dc3fbd9205cf4027a4455d1f415e0478')), by('Gravel Rally Tree Pack', 'deni_spa', sk('65da19fc1a4449a988f8dbaf2513ae59')),
     by('Furniture, Bottles, Grass And Evening Sky', 'Poly Haven', 'https://polyhaven.com', 'CC0'), by('Mannequin', 'Quaternius', 'https://quaternius.com', 'CC0')] },
   { title: 'Music And Sound', items: ['Backbay Lounge, Bossa Antigua, Airport Lounge, Lobby Time, George Street Shuffle and Smooth Lovin by Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/', by('Driving Range Ambience', 'klankbeeld, freesound.org', 'https://freesound.org/people/klankbeeld/sounds/368451/'), 'Other golf, crowd and nature recordings from Freesound, CC0. All recordings were edited.'] },
+  { title: 'Swing Reader', items: ['Learned from joint positions tracked in the Penn Action Dataset by Weiyu Zhang, Menglong Zhu and Konstantinos Derpanis: "From Actemes to Action", ICCV 2013. http://dreamdragon.github.io/PennAction/'] },
   { title: 'Lettering', items: ['Limelight and Righteous, SIL Open Font License 1.1.'] },
 ];
