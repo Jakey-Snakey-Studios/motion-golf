@@ -107,7 +107,7 @@ const STEPS = {
     ['back', 'Step Back', 'Stand about 2 metres from the camera, side-on or facing it. It needs to see your head and shoulders.'],
     ['set', 'Set Up', 'Leave the club in the bag. Hold your empty hands together, low and still, as if you had one.'],
     ['swing', 'Swing', 'Swing back, then through. The ball goes by itself at the bottom of your swing.'],
-    ['hands', 'Hands-Free Pause', 'Hold both hands above your head to pause or change club. In menus, raise one hand to point.'],
+    ['hands', 'Raise A Hand', 'Hold up one hand for a pointer. Close it to click, or hold still. Aim, change club, then lower it. Both hands up pauses.'],
   ],
   mouse: [
     ['pull', 'Take It Back', 'Hold the left button and pull the mouse toward you.'],

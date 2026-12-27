@@ -44,6 +44,8 @@ export function createClub({ scene, heads, ball, matY = ball.y - .02135 }) {
   }
   return {
     group: flip, use, side(right) { flip.scale.x = right ? 1 : -1; },
+    /* turn the whole swing about the ball. a: radians, + = left */
+    aim(a) { flip.rotation.y = a; flip.position.set(ball.x - Math.sin(a) * ball.z, 0, ball.z - Math.cos(a) * ball.z); },
     update(dt, pose, show) {
       const p = pose?.phase, fast = p === 'down' || p === 'through' || pose?.smooth, q = levers(pose, top);
       if (p === 'back') top = q.wrist; else if (p !== 'down' && p !== 'through') top = 0;

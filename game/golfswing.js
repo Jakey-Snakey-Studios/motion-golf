@@ -21,7 +21,7 @@ const R = {
 };
 
 export class GolfSwing {
-  constructor({ hand = 'right', onState, onSwing, net = null } = {}) { this.net = net; this.ease = 1; this.own = this.learn = null; this.hand = hand; this.onState = onState; this.onSwing = onSwing; this.known = []; this.placed = false; this.reset(); }
+  constructor({ hand = 'right', onState, onSwing, net = null } = {}) { this.net = net; this.ease = 1; this.own = this.learn = null; this.hand = hand; this.onState = onState; this.onSwing = onSwing; this.known = []; this.placed = this.asleep = false; this.reset(); }
   reset() { this.placed = false; this.spot = []; this.spotC = 0; this.offAt = null; this.okAt = -9; this.unseen = ''; this.net?.reset(); this.p = 0; this.ps = []; this.a = []; this.T = 0; this.Ts = []; this.w = this.last = this.wait = null; this.base = -1.2; this.h = -1.2; this.lowAt = null; this.firedAt = this.sayT = this.no = -9; this.after = null; this.freeAt = -9; this.say = ''; this.finish = 0; this.view = 'front'; this.set('idle'); }
   set(s) { if (s === this.state) return; this.state = s; this.onState?.(s); }
 
@@ -66,6 +66,7 @@ export class GolfSwing {
     /* somebody else stepped in, or the player walked: start again */
     if (p && this.state !== 'through' && this.state !== 'impact' && Math.abs(s.cx - p.cx) > (.6 + 3 * (t - p.t)) * s.T * s.wide) this.drop();
     this.h = s.h; this.settled(s, t); this.position(s, sample.lm, sample.asp || 1.78, t);
+    if (this.asleep) { this.net?.push(t, sample.lm, sample.asp, false); this.p = 0; this.ps = []; if (this.unseen) this.advise(s, sample.lm); else this.tell('', t); return; }
     /* hands well apart for three pictures hold no club */
     if ((this.state === 'back' || this.state === 'top') && this.w && this.a.length > 2 && this.a.slice(-3).every(o => o.gap > R.apartNow)) this.drop();
     if (this.net) { /* hands that have hardly moved for a second can't have swung: no need to ask */ let lo = s.h, hi = s.h; for (let i = this.a.length - 1; i >= 0 && this.a[i].t > t - 1.2; i--) { lo = Math.min(lo, this.a[i].h); hi = Math.max(hi, this.a[i].h); } this.p = this.net.push(t, sample.lm, sample.asp, hi - lo > .3); this.ps.push({ t, p: this.p }); while (this.ps[0].t < t - .2) this.ps.shift(); }
@@ -166,6 +167,9 @@ export class GolfSwing {
     if (this.state === 'down' && w && w.a.length > 2) { const q = w.a[w.a.length - 1], p = w.a[w.a.length - 2], v = (q.h - p.h) / (q.t - p.t); if (v < -2 && q.h + v * (t - q.t) <= this.base + .1) { const hit = q.t + (this.base + .1 - q.h) / v; w.a.push({ ...q, t, h: this.base }); return this.arrive(t, hit); } }
     if (gone > R.lost) { this.placed = false; this.spot = []; if (this.state !== 'idle') this.drop(); } if (this.state === 'idle' && gone > .6) this.tell('Stand Where The Camera Can See You', t);
   }
+  /* asleep: the body is still followed, but no swing starts and nothing fires (see turn.js) */
+  sleep() { this.asleep = true; if (this.state !== 'idle') this.drop(); }
+  wake(t) { this.asleep = false; this.lowAt = t - 1; }
   drop() { this.w = this.wait = null; this.lowAt = null; this.finish = 0; this.set('idle'); }
 
   /* one plain sentence for the player */

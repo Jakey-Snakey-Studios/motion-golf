@@ -144,10 +144,27 @@ input[type=range]{width:44rem;height:4rem;margin:0;accent-color:var(--amber);cur
 #hand{left:0;top:0;width:0;height:0;padding:0;background:none}
 #hand i{position:absolute;left:-4.4rem;top:-4.4rem;width:8.8rem;height:8.8rem;border-radius:50%;background:radial-gradient(circle,var(--cream) 0 1.4rem,var(--ink) 1.5rem 2rem,#0000 2.1rem),conic-gradient(var(--amber) calc(var(--k,0)*360deg),#faf0da99 0);-webkit-mask:radial-gradient(circle,#000 2rem,#0000 2.1rem 3rem,#000 3.1rem);mask:radial-gradient(circle,#000 2rem,#0000 2.1rem 3rem,#000 3.1rem);filter:drop-shadow(0 0 .3rem #000)}
 #hand.hit i{animation:tap .28s}
+#hand svg{position:absolute;left:-3.1rem;top:-3.1rem;width:6.2rem;height:6.2rem;fill:none;stroke:var(--cream);stroke-width:4.4;stroke-linecap:round;stroke-linejoin:round}
+#hand svg .o{stroke:var(--ink);stroke-width:8}
+#hand .open path:not(.o){fill:var(--cream)}
+#hand .fist,#hand.shut .open{display:none}
+#hand.shut .fist{display:block}
+#hand.shut .fist path:not(.o){stroke:var(--amber)}
+#hand.left svg{transform:scaleX(-1)}
+#hand.art i{left:-5.4rem;top:-5.4rem;width:10.8rem;height:10.8rem;background:conic-gradient(var(--amber) calc(var(--k,0)*360deg),#faf0da55 0);-webkit-mask:radial-gradient(circle,#0000 4.3rem,#000 4.4rem);mask:radial-gradient(circle,#0000 4.3rem,#000 4.4rem)}
+#hand.rising i{opacity:.75;transform:scale(.8)}
+#reach{position:absolute;left:50%;bottom:16rem;transform:translateX(-50%);display:flex;gap:1.4rem;padding:1.4rem;border-radius:2.6rem;background:#0a2c23e6}
+#reach button{width:20rem;height:10rem;padding:0 1rem;font-size:2.8rem;line-height:1.1}
+#reach button[data-glide].aimed{background:var(--amber);color:var(--ink)}
+#mark{position:fixed;left:0;top:0;pointer-events:none;white-space:nowrap}
+#mark span{position:absolute;left:0;top:0;transform:translate(-50%,-100%);padding:.6rem 2rem;border-radius:3rem;background:#0a2c23e6;border:.3rem solid var(--amber);font-size:2.6rem}
+#mark span::after{content:'';position:absolute;left:50%;top:100%;transform:translateX(-50%);border:1.2rem solid #0000;border-top-color:var(--amber);border-bottom:0}
 #hand.slide i{opacity:.7}
 #tip{left:50%;top:1.2rem;transform:translateX(-50%);padding:.8rem 3rem;border-radius:4rem;background:var(--ink);color:var(--cream);border:.3rem solid var(--amber);font-size:2.6rem;white-space:nowrap}
 @keyframes tap{40%{transform:scale(.72)}}
 
+/* the Showcase film: nothing on screen but the range */
+body.show #hud,body.show #hand,body.show #mark{display:none}
 /* one entrance for panels, one for the shot card */
 dialog[open]{animation:rise .22s ease-out}
 #card:not([hidden]){animation:rise .28s ease-out}

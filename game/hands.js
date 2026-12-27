@@ -6,10 +6,10 @@ export class Aim {
   constructor() { this.reset(); }
   reset() { this.up = false; this.side = 0; this.w = 0; this.p = null; this.t = 0; this.lost = 0; }
   /* lm: picture landmarks (not mirrored: the player's right is the smaller x), aspect: picture width / height, t: seconds */
-  push(lm, aspect, t) {
+  push(lm, aspect, t, least = 0) {
     const vis = i => (lm[i].visibility ?? 1) > .5, dt = clamp(t - this.t, .001, .2); this.t = t;
     if (!vis(11) || !vis(12)) return this.miss(dt);
-    const w = Math.max(.02, Math.abs(lm[11].x - lm[12].x) * aspect); this.w = this.w ? this.w + (w - this.w) * (w > this.w ? .08 : .03) : w;
+    const w = Math.max(.02, /* side-on the shoulders look narrow: least keeps the hand from racing about */ least, Math.abs(lm[11].x - lm[12].x) * aspect); this.w = this.w ? this.w + (w - this.w) * (w > this.w ? .08 : .03) : w;
     const cx = (lm[11].x + lm[12].x) / 2, cy = (lm[11].y + lm[12].y) / 2, of = i => ({ x: (cx - lm[i].x) * aspect / this.w, y: (cy - lm[i].y) / this.w, ok: (lm[i].visibility ?? 1) > .4 && lm[i].y < 1.03 });
     const R = of(16), L = of(15), at = s => s > 0 ? R : L;
     /* the higher hand leads, and keeps the lead until it goes down */
@@ -26,6 +26,8 @@ export class Aim {
 /* boxes: [{ key, x, y, w, h }] in pixels. Returns { key, k: 0..1 filled, press } */
 export class Dwell {
   constructor(need = 1.1) { this.need = need; this.fresh(); }
+  /* a click: whatever the hand has been on for the last moment, since closing a hand moves it a little */
+  grab(now) { const k = this.key ?? (now - this.leftAt < .35 ? this.left : null); if (k === null || k === undefined) return null; this.t = 0; this.used = k; this.away = 0; return k; }
   /* a new screen: the hand may already be over a button, so nothing counts until it has moved or been lowered */
   fresh() { this.key = null; this.t = 0; this.used = null; this.away = 0; this.from = null; this.armed = false; }
   push(p, boxes, dt) {
@@ -33,7 +35,7 @@ export class Dwell {
     this.from ||= { x: p.x, y: p.y }; if (!this.armed && Math.hypot(p.x - this.from.x, p.y - this.from.y) > 90) this.armed = true;
     const d = b => Math.hypot(Math.max(b.x - p.x, 0, p.x - b.x - b.w), Math.max(b.y - p.y, 0, p.y - b.y - b.h)), now = boxes.find(b => b.key === this.key);
     let hit = now && d(now) < (boxes.some(b => b !== now && !d(b)) ? 14 : 24) ? now : null; if (!hit) { let best = 12; for (const b of boxes) { const q = d(b); if (q < best) { best = q; hit = b; } } }
-    const key = hit?.key ?? null; if (key !== this.key) { this.key = key; this.t = 0; } if (key === this.used) this.away = 0; else if ((this.away += dt) > .45) this.used = null;
+    const key = hit?.key ?? null; this.clock = (this.clock || 0) + dt; if (key !== this.key) { if (this.key !== null) { this.left = this.key; this.leftAt = this.clock; } this.key = key; this.t = 0; } if (key === this.used) this.away = 0; else if ((this.away += dt) > .45) this.used = null;
     if (key === null || !this.armed || this.used === key) return { key, k: 0 };
     this.t += dt; if (this.t >= this.need) { this.t = 0; this.used = key; return { key, k: 1, press: true }; }
     return { key, k: this.t / this.need };
@@ -42,27 +44,33 @@ export class Dwell {
 /* both hands held above the head */
 export const bothUp = lm => [0, 11, 12, 15, 16].every(i => (lm[i].visibility ?? 1) > .5) && Math.max(lm[15].y, lm[16].y) < lm[0].y - .02;
 
-/* root(): the screen in use, or null. skip: ids the hand can't press. onAim(): a button came under the hand */
-export function createHands({ root, skip = [], onAim = () => {}, onPress = () => {} }) {
-  const aim = new Aim(), dwell = new Dwell(), el = document.createElement('div'), tip = document.createElement('div'); el.id = 'hand'; tip.id = 'tip'; el.innerHTML = '<i></i>';
+/* an open hand and a closed one, drawn for the player's right hand (the left is its mirror) */
+const lines = d => `<path d="${d}" class="o"/><path d="${d}"/>`, HAND = `<svg viewBox="0 0 48 48" aria-hidden="true"><g class="open">${lines('M16 25L14 11M21.5 23L21 7M27 23L28 7.5M32 25L34 12M17 35L7 25M19 29H30V38H19Z')}</g><g class="fist">${lines('M17 21H31V36H17ZM17 21V25M22 19V25M27 19V25M31 21V25M17 32L24 30')}</g></svg>`;
+/* root(): the screen in use, or null. skip: ids the hand can't press. onAim(): a button came under the hand.
+   size(): the least shoulder width to believe. extra(): more spots to hold still on, [{ key, x, y, w, h, press }]. onGlide(way, dt): over a button with data-glide, which works for as long as the hand is there */
+export function createHands({ root, skip = [], onAim = () => {}, onPress = () => {}, size = () => 0, extra = () => [], onGlide = () => {}, onSpot = () => {}, art = false, how = () => 'Raise a hand to point. Hold still on a button to press it' }) {
+  const aim = new Aim(), dwell = new Dwell(), el = document.createElement('div'), tip = document.createElement('div'); el.id = 'hand'; tip.id = 'tip'; el.innerHTML = '<i></i>'; if (art) { el.classList.add('art'); el.innerHTML += HAND; }
   for (const q of [el, tip]) { q.popover = 'manual'; document.body.append(q); } let at = null, last = 0, lit = null, shown = '', seen = 0;
   const top = (q, on) => { if (on !== q.matches(':popover-open')) on ? q.showPopover() : q.hidePopover(); }, light = b => { if (lit === b) return; lit?.classList.remove('aimed'); lit = b; if (b) { b.classList.add('aimed'); onAim(); } };
   const idOf = b => b.id || `${b.parentElement.id}:${b.dataset.k}`;
-  function off() { if (!at) return; at = null; light(null); top(el, false); top(tip, false); shown = ''; aim.reset(); dwell.fresh(); }
+  function off() { el.classList.remove('rising'); if (!at) return top(el, false); at = null; light(null); top(el, false); top(tip, false); shown = ''; aim.reset(); dwell.fresh(); }
   function say(t) { if (t !== shown) { shown = t; tip.textContent = t; } top(tip, !!t); }
-  function push(lm, aspect, t) {
+  /* a hand is on its way up: a ring fills where it is, so the player knows it has been seen */
+  function rising(k, x, y) { top(el, k > 0); el.classList.toggle('rising', k > 0); if (k > 0) { el.style.transform = `translate(${(x * innerWidth).toFixed(1)}px,${(y * innerHeight).toFixed(1)}px)`; el.style.setProperty('--k', k); } }
+  function push(lm, aspect, t, grab = false) {
     const r = root(); if (!r) return off(); const dt = clamp(t - last, 0, .1); last = t;
     /* a new screen opens above the pointer, so lift the pointer back on top of it */
-    if (r !== at) { at = r; light(null); dwell.fresh(); top(el, false); top(tip, false); shown = ''; }
-    const p = lm ? aim.push(lm, aspect, t) : aim.miss(dt); if (lm) seen = t;
-    if (!p) { dwell.push(null, [], dt); light(null); top(el, false); return say(t - seen > 1.5 ? 'Step into view to use your hands' : 'Raise a hand to point. Hold still on a button to press it'); }
+    if (r !== at) { at = r; el.classList.remove('rising'); light(null); dwell.fresh(); top(el, false); top(tip, false); shown = ''; }
+    const p = lm ? aim.push(lm, aspect, t, size()) : aim.miss(dt); if (lm) seen = t;
+    if (!p) { dwell.push(null, [], dt); light(null); top(el, false); return say(t - seen > 1.5 ? 'Step into view to use your hands' : how()); }
     const x = p.x * innerWidth, y = p.y * innerHeight, all = new Map(), boxes = [];
     /* near the end of a card row, the row slides */
     let slides = false; for (const s of r.querySelectorAll('.strip')) { const b = s.getBoundingClientRect(), z = b.width * .13; if (y < b.top - 10 || y > b.bottom + 10) continue; const v = x > b.left - 30 && x < b.left + z ? (x - b.left - z) / z : x > b.right - z && x < b.right + 30 ? (x - b.right + z) / z : 0, room = v < 0 ? s.scrollLeft > 2 : s.scrollLeft < s.scrollWidth - s.clientWidth - 2; if (v && room) { s.scrollLeft += clamp(v, -1, 1) * 900 * dt + Math.sign(v) * 2; slides = true; } }
-    if (!slides) for (const b of r.querySelectorAll('button')) { if (b.disabled || !b.offsetParent || skip.includes(b.id)) continue; let q = b.getBoundingClientRect(), l = q.left, rt = q.right; const s = b.closest('.strip'); if (s) { const c = s.getBoundingClientRect(); l = Math.max(l, c.left); rt = Math.min(rt, c.right); if (rt - l < q.width * .4) continue; } const key = idOf(b); all.set(key, b); boxes.push({ key, x: l, y: q.top, w: rt - l, h: q.height }); }
-    const o = dwell.push({ x, y }, boxes, dt); say(''); top(el, true); el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; el.style.setProperty('--k', o.k); el.classList.toggle('slide', slides); const b = all.get(o.key) || null; light(b); if (o.press) { el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit'); b.click(); onPress(); }
+    let over = null; if (!slides) for (const b of r.querySelectorAll('button')) { if (b.dataset.glide) { const q = b.getBoundingClientRect(); if (q.width && x > q.left - 12 && x < q.right + 12 && y > q.top - 12 && y < q.bottom + 12) { over = b; onGlide(+b.dataset.glide, dt); } continue; } if (b.disabled || !b.offsetParent || skip.includes(b.id)) continue; let q = b.getBoundingClientRect(), l = q.left, rt = q.right; const s = b.closest('.strip'); if (s) { const c = s.getBoundingClientRect(); l = Math.max(l, c.left); rt = Math.min(rt, c.right); if (rt - l < q.width * .4) continue; } const key = idOf(b); all.set(key, b); boxes.push({ key, x: l, y: q.top, w: rt - l, h: q.height }); }
+    const spots = over || slides ? [] : extra(); for (const q of spots) boxes.push(q);
+    const o = dwell.push({ x, y }, boxes, dt); if (grab && !o.press) { const k = dwell.grab(dwell.clock); if (k !== null && boxes.some(q => q.key === k)) { o.key = k; o.press = true; } } say(''); top(el, true); el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; el.style.setProperty('--k', o.k); if (art) el.classList.toggle('left', aim.side < 0); el.classList.toggle('slide', slides); const b = all.get(o.key) || null, spot = spots.find(q => q.key === o.key); light(over || b); onSpot(spot ?? null); if (o.press) { el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit'); if (spot) spot.press(); else b.click(); onPress(); } return true;
   }
-  return { push, off };
+  return { push, off, rising, get up() { return aim.up; }, get side() { return aim.side; }, shut(on) { el.classList.toggle('shut', on); } };
 }
 /* true when both arms are coming up together, close to the body: the pause sign, not a bowling swing with the other arm out for balance */
 export class Twin {

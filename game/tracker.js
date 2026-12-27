@@ -6,12 +6,14 @@ export async function createTracker({ onPose, page = false }) {
     let busy = false, id = 0, sentAt = 0;
     const me = {
       on, ms: 0, thread: true, skipped: 0, drop() { id++; },
+      /* read the pointing hand as well. crop: { x, y, s } in camera pixels, or null */
+      palm() { return new Promise(ok => { me.palmReady = ok; setTimeout(ok, 8000); w.postMessage({ palm: 1 }); }); }, crop: null, hms: 0,
       look(video, t) {
         const now = performance.now(); if (busy && now - sentAt < 2000) { me.skipped++; return; } busy = true; sentAt = now; const n = ++id;
-        createImageBitmap(video).then(pic => w.postMessage({ pic, t, at: now, id: n }, [pic]), () => { busy = false; });
+        const c = me.crop; Promise.all([createImageBitmap(video), c ? createImageBitmap(video, c.x, c.y, c.s, c.s, { resizeWidth: 256, resizeHeight: 256 }).catch(() => null) : null]).then(([pic, hand]) => w.postMessage({ pic, hand, t, at: now, id: n }, hand ? [pic, hand] : [pic]), () => { busy = false; });
       },
     };
-    w.onmessage = ({ data: d }) => { busy = false; me.ms += (d.ms - me.ms) * .1; if (d.bad) return console.error(d.bad); if (d.id === id) onPose(d.lm, d.wl, d.t); };
+    w.onmessage = ({ data: d }) => { if (d.palm) { me.palmOn = d.palm > 0; me.palmReady?.(); return; } busy = false; if (d.hand !== undefined) me.hms += (d.hms - me.hms) * .1; me.ms += (d.ms - me.ms) * .1; if (d.bad) return console.error(d.bad); if (d.id === id) onPose(d.lm, d.wl, d.t, d.hand); };
     return me;
   }
   const { FilesetResolver, PoseLandmarker } = await import('../lib/vision_bundle.mjs'), files = await FilesetResolver.forVisionTasks('./lib/wasm'); let marker;
