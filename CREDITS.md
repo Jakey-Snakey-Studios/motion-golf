@@ -45,6 +45,8 @@ Every CC BY asset goes here before it is used.
 ## The Playable Range
 - Club shaft and grip: "Golf Club And Ball" by Yanez-Designs, CC BY 4.0: https://sketchfab.com/3d-models/6ae0871c4cb3436db8ba214fd7707553
 - Player figure: Mannequin by Quaternius, CC0
+- Corner golfer (on trial): Male_Adult_01 from the Microsoft Rocketbox avatar library, copyright (c) 2020 Microsoft, MIT licence (assets/range/golfer-LICENSE.txt), https://github.com/microsoft/Microsoft-Rocketbox
+- His golf swing: from "Animated Female Character Swings Golf Club" by LasquetiSpice, CC BY 4.0, https://sketchfab.com/3d-models/18ffc9b7b0804eb3808006304e82ce3b. Only the movement is used, fitted to the new body
 - Driving range ambience by klankbeeld, freesound.org, CC BY 4.0: https://freesound.org/people/klankbeeld/sounds/368451/
 - "Backbay Lounge", "Bossa Antigua", "Airport Lounge", "Lobby Time", "George Street Shuffle", "Smooth Lovin" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/
 - Other golf, crowd and nature recordings from Freesound, CC0. Full list: assets/snd/SOURCES.md. All recordings were cut, filtered and levelled

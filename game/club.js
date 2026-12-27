@@ -45,10 +45,10 @@ export function createClub({ scene, heads, ball, matY = ball.y - .02135 }) {
   return {
     group: flip, use, side(right) { flip.scale.x = right ? 1 : -1; },
     update(dt, pose, show) {
-      const p = pose?.phase, fast = p === 'down' || p === 'through', q = levers(pose, top);
-      if (p === 'back') top = q.wrist; else if (!fast) top = 0;
+      const p = pose?.phase, fast = p === 'down' || p === 'through' || pose?.smooth, q = levers(pose, top);
+      if (p === 'back') top = q.wrist; else if (p !== 'down' && p !== 'through') top = 0;
       /* in the hit the club is where the hands are, with no lag, so the face reaches the ball as the ball leaves. Any step in the angles is smoothed away */
-      if (fast) { if (p !== was) { offA = arm - q.arm; offW = wrist - q.wrist; if (p === 'through') offA = 0; } const s = Math.exp(-dt * 40); offA *= s; offW *= s; arm = q.arm + offA; wrist = q.wrist + offW; }
+      if (fast) { if (p !== was) { offA = arm - q.arm; offW = wrist - q.wrist; if (p === 'through' && !pose.smooth) offA = 0; } const s = Math.exp(-dt * 40); offA *= s; offW *= s; arm = q.arm + offA; wrist = q.wrist + offW; }
       else { const k = 1 - Math.exp(-dt * 20); arm += (q.arm - arm) * k; wrist += (q.wrist - wrist) * k; }
       was = p;
       fade += ((show ? 1 : 0) - fade) * (1 - Math.exp(-dt * 9)); place(); hold.position.y -= (1 - fade) * .9; flip.visible = fade > .03;

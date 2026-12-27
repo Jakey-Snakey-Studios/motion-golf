@@ -7,6 +7,7 @@ import { simulate, at } from './flight.js';
 import { TARGETS } from './ground.js';
 import { MouseSwing } from './mouse.js';
 import { GolfSwing } from './golfswing.js';
+import { SwingView } from './smooth.js';
 import { SwingNet } from './swingnet.js';
 import WEIGHTS from './swingnet.weights.js';
 import { createHud, drawConsole, drawTv } from './hud.js';
@@ -18,6 +19,8 @@ import { openWebcam } from './webcam.js';
 import { CREDITS } from './credits.js';
 
 const Q = new URLSearchParams(location.search), TEST = Q.has('test'), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), $ = id => document.getElementById(id);
+/* the new corner golfer is on trial: add ?golfer to the address */
+const GOLFER = Q.has('golfer');
 const BALL = [0, .1, -.15], EYE = V(-.35, 1.7, 2.3), PITCH = -.2, FOV = 58, LOOK_MAX = .9;
 
 /* ---------- the picture ---------- */
@@ -40,7 +43,7 @@ const rightHanded = () => hud.settings.hand !== 'left';
 
 /* ---------- swings ---------- */
 const mouse = new MouseSwing({ onState: s => swingState(s, 'mouse'), onSwing: s => swung(s) }).calibrate(saved.mouse);
-const net = new SwingNet(WEIGHTS), body = new GolfSwing({ net, onState: s => swingState(s, 'cam'), onSwing: s => swung(s) }).calibrate(saved.cam);
+const flow = new SwingView(), net = new SwingNet(WEIGHTS), body = new GolfSwing({ net, onState: s => swingState(s, 'cam'), onSwing: s => swung(s) }).calibrate(saved.cam);
 function swingState(s, from) {
   if (G.phase !== 'ready' || hud.busy || hud.mode !== from) return;
   if (s === 'address' || s === 'back') home();
@@ -129,7 +132,7 @@ async function openCam(say) {
   try {
     st = await openWebcam(); video.srcObject = st; lastV = -1; body.reset(); await video.play();
     st.getVideoTracks()[0].addEventListener('ended', () => { if (video.srcObject !== st) return; track.lm = null; hands.off(); body.reset(); if (hud.mode === 'cam') hud.camera('Lost'); });
-    say('Loading Swing Tracking'); const { createMini } = await import('./mini.js'); mini ||= await createMini(R);
+    say('Loading Swing Tracking'); if (!mini) { if (GOLFER) mini = await (await import('./golfer.js')).createGolfer(R); else mini = await (await import('./mini.js')).createMini(R); }
     if (!marker) {
       const { createTracker } = await import('./tracker.js'); marker = await createTracker({ page: Q.has('onpage'), onPose: (lm, wl, t) => { track.ms = marker.ms; track.n++; if (video.srcObject && !asleep) onPose(lm, wl, t); } }); track.on = marker.on;
       pump();
@@ -146,7 +149,7 @@ function pump(now, meta) {
 /* one camera picture: menus first, then the pause sign, then the swing. Times are when the camera took it */
 function onPose(lm, wl, t) {
   track.lm = lm || null; hands.push(lm, video.videoWidth / video.videoHeight || 4 / 3, performance.now() / 1000);
-  if (lm) { track.seen = T; mini?.pose(lm, wl); }
+  if (lm) { track.seen = T; if (GOLFER) mini?.seen(); else mini?.pose(lm, wl); }
   if (hud.busy || hud.mode !== 'cam') { upSince = 0; return; }
   if (lm && apartUp(lm)) { upSince ||= t; if (t - upSince > .8) { upSince = 0; body.reset(); hud.pause(); return; } } else upSince = 0;
   /* a dim room makes a webcam slow down to 15 or even 10 pictures a second. Say so once, for a few seconds */
@@ -202,7 +205,7 @@ function step(dt) {
   T += dt; const go = !hud.paused; mouse.tick(performance.now() / 1000);
   if (go) { if (G.phase === 'fly') fly(dt); else if (G.phase === 'done') { G.wait -= dt; if (G.wait <= 0) teeUp(); } if (hud.screen === 'play') hints(); }
   /* once the follow through is over the club goes, until the next ball */
-  const pose = hud.mode === 'cam' ? body.pose : mouse.pose; if (G.phase === 'fly' && G.t > .25 && pose.phase !== 'through') G.away = true;
+  const cams = hud.mode === 'cam', pose = cams ? flow.update(dt, body) : mouse.pose; if (G.phase === 'fly' && G.t > .25 && (cams ? body.pose : pose).phase !== 'through') G.away = true;
   club.update(dt, pose, G.phase !== 'done' && !G.away); camera(dt); out.update(T, go ? dt : 0, cam);
   /* the numbers step aside while the player looks round the room */
   const off = Math.abs(look.yaw - Math.round(look.yaw / 6.283185) * 6.283185) > .55; if (off !== away) { away = off; document.body.classList.toggle('away', off); }
@@ -212,7 +215,7 @@ let away = false;
 const hideInFloor = [];
 function draw(dt) {
   R.info.reset(); S.reflect(cam, hideInFloor); R.render(scene, cam);
-  const show = !!mini && hud.mode === 'cam' && hud.screen === 'play'; if (view.hidden === show) view.hidden = !show; if (show) mini.render(view, dt, body.pose.ready);
+  const show = !!mini && hud.mode === 'cam' && hud.screen === 'play'; if (view.hidden === show) view.hidden = !show; if (show) mini.render(view, dt, body.pose.ready, flow.pose, rightHanded());
 }
 let least = 0;
 function loop(now) { requestAnimationFrame(loop); if (asleep) { last = now; return; } if (least && now - last < least) return; const dt = clamp((now - last) / 1000, 0, .1); last = now; const t0 = TEST ? performance.now() : 0; step(dt); draw(dt); if (TEST) cpu.push(performance.now() - t0); }
@@ -229,5 +232,5 @@ async function boot() {
   for (let i = 0; i < 6; i++) { look.yaw = look.wy = i * 1.0472; step(.001); draw(.001); await new Promise(r => setTimeout(r)); } look.yaw = look.wy = 0;
   hud.progress(1); if (Q.has('cap')) least = 1000 / Number(Q.get('cap')) - 1; last = performance.now(); requestAnimationFrame(loop); hud.show('menu');
 }
-if (TEST) window.T = { G, look, hud, mouse, body, R, cam, scene, cpu, track, history, onPose, A, get S() { return S; }, get out() { return out; }, get club() { return club; }, step, draw, finish, teeUp, swing: s => swung({ power: 1, path: 0, face: 0, tempo: 3, source: hud.mode, ...s }) };
+if (TEST) window.T = { flow, G, look, hud, mouse, body, R, cam, scene, cpu, track, history, onPose, A, get S() { return S; }, get out() { return out; }, get club() { return club; }, step, draw, finish, teeUp, swing: s => swung({ power: 1, path: 0, face: 0, tempo: 3, source: hud.mode, ...s }) };
 boot().catch(e => { console.error(e); hud.fail('The range could not load. Check your connection, then try again.'); });

@@ -89,6 +89,8 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible,a:focus-visibl
 #bPause:hover{background:var(--lift)}
 /* the webcam player's own figure. main.js draws it on the game canvas underneath, so this is only the frame */
 #view{position:fixed;right:3rem;bottom:13rem;width:32rem;height:24rem;border:.3rem solid var(--brass);border-radius:.4rem;pointer-events:none}
+#view.ready{border-color:#3aff7a}
+#view.lost{background:rgba(6,20,15,.62)}
 
 /* panels: emerald face, brass bead, walnut frame */
 dialog{width:96rem;max-width:none;max-height:101rem;overflow:auto;padding:4rem 5rem;border:0;border-radius:2.6rem;color:var(--cream);background:linear-gradient(var(--deep),#0f4030);box-shadow:0 0 0 .3rem var(--brass),0 0 0 1.6rem var(--walnut2),0 0 0 2rem var(--walnut),0 4rem 9rem #000c}
