@@ -6,7 +6,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const num = v => v !== null && v !== '' && Number.isFinite(+v) ? +v : null;
 const YD = 1.0936133, FT = 3.2808399, NONE = '-';
 export const COLORS = { ink: '#08221c', cream: '#faf0da', amber: '#ffb040', dim: '#8aaa96', brass: '#be8a3c', tile: '#0e3a2e', key: '#104234', ember: '#c43e1e', ring: '#285c42', old: '#46785c' };
-export const DEFAULTS = { music: .6, sfx: .8, hand: 'right', units: 'yd', aim: true };
+export const DEFAULTS = { music: .6, sfx: .8, hand: 'right', units: 'yd', aim: true, replay: true };
 
 /* ---------- numbers into words ---------- */
 export const toUnits = (metres, units) => units === 'm' ? metres : metres * YD;
@@ -145,10 +145,10 @@ export function createHud({ clubs = [], club, settings, credits = [], store = st
   const mine = id => shots.filter(s => s.club === (id ?? current?.id));
 
   /* ---- settings ---- */
-  function clean(s) { const v = (x, d) => num(x) === null ? d : Math.round(clamp(+x, 0, 1) * 10) / 10; return { music: v(s.music, DEFAULTS.music), sfx: v(s.sfx, DEFAULTS.sfx), hand: s.hand === 'left' ? 'left' : 'right', units: s.units === 'm' ? 'm' : 'yd', aim: s.aim !== false }; }
+  function clean(s) { const v = (x, d) => num(x) === null ? d : Math.round(clamp(+x, 0, 1) * 10) / 10; return { music: v(s.music, DEFAULTS.music), sfx: v(s.sfx, DEFAULTS.sfx), hand: s.hand === 'left' ? 'left' : 'right', units: s.units === 'm' ? 'm' : 'yd', aim: s.aim !== false, replay: s.replay !== false }; }
   function paint() {
     $('vMusic').value = cfg.music; $('vSfx').value = cfg.sfx;
-    for (const [id, on] of [['sHand', cfg.hand], ['sUnits', cfg.units], ['sAim', cfg.aim ? 'on' : 'off'], ['hTabs', tab]]) for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.k === on));
+    for (const [id, on] of [['sHand', cfg.hand], ['sUnits', cfg.units], ['sAim', cfg.aim ? 'on' : 'off'], ['sReplay', cfg.replay ? 'on' : 'off'], ['hTabs', tab]]) for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.k === on));
   }
   function setting(key, value) {
     const next = clean({ ...cfg, [key]: value })[key]; if (next === cfg[key]) return paint(); cfg[key] = next;
@@ -311,7 +311,7 @@ export function createHud({ clubs = [], club, settings, credits = [], store = st
   choose('kList', id => { setClub(id, true); if (paused) { $('clubs').close(); shut('pause'); } else shut('clubs'); }); on('kNo', () => shut('clubs'), 'back');
   on('musicDown', () => nudge('music', -1)); on('musicUp', () => nudge('music', 1)); on('sfxDown', () => nudge('sfx', -1)); on('sfxUp', () => nudge('sfx', 1));
   $('vMusic').addEventListener('input', () => setting('music', $('vMusic').value)); $('vSfx').addEventListener('input', () => setting('sfx', $('vSfx').value));
-  choose('sHand', k => setting('hand', k)); choose('sUnits', k => setting('units', k)); choose('sAim', k => setting('aim', k === 'on')); on('sNo', () => shut('set'), 'back');
+  choose('sHand', k => setting('hand', k)); choose('sUnits', k => setting('units', k)); choose('sAim', k => setting('aim', k === 'on')); choose('sReplay', k => setting('replay', k === 'on')); on('sNo', () => shut('set'), 'back');
   choose('hTabs', k => { tab = k; steps(); }); on('hNo', () => shut('how'), 'back'); on('hGo', () => { shut('how'); start(tab); });
   on('rNo', () => shut('cred'), 'back'); on('rUp', () => scroll(-1)); on('rDown', () => scroll(1));
   on('eGo', () => { $('oops').close(); mark(); retry?.(); }); on('eMouse', () => { closeAll(); mark(); setPaused(false); start('mouse'); }); on('eNo', () => shut('oops'), 'back');

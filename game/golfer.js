@@ -16,16 +16,29 @@ export async function createGolfer(R) {
   const K = man.userData.swing ?? g.scene.children.find(c => c.userData.swing)?.userData.swing, key = typeof K === 'string' ? JSON.parse(K) : K, mix = new THREE.AnimationMixer(man), clip = g.animations.find(a => a.name === 'Swing') || g.animations[0], long = clip.duration, mk = () => { const a = mix.clipAction(clip.clone()); a.play(); return a; }, A = mk(), B = mk();
   /* face the player, feet in the middle, hair cut out cleanly instead of see-through */
   man.rotation.y = Math.PI / 2; man.traverse(o => { if (o.isMesh && /opacity/.test(o.material.name)) { o.material.transparent = false; o.material.alphaTest = .45; o.material.depthWrite = true; } });
-  let side = 0, seen = -9e9, was = ''; man.position.x = .27; cam.position.set(.3, 1.2, 5.3); cam.lookAt(0, .93, 0);
-  function pose(p, dt) {
+  /* the corner and the replay each keep their own place in the slide, or they tug at each other */ const mine = { side: 0 }, film = { side: 0 }; let seen = -9e9, was = ''; man.position.x = .27; cam.position.set(.3, 1.2, 5.3); cam.lookAt(0, .93, 0);
+  function pose(p, dt, S = film) {
     /* on the way back and on the way down the same arm angle looks different: slide from one to the other */
-    const down = p.phase === 'down' || p.phase === 'through'; side += ((down ? 1 : 0) - side) * (1 - Math.exp(-dt * (down ? 26 : 9)));
-    A.time = clamp(look(key.back, -Math.min(0, p.angle) / 160), 0, long - .001); B.time = clamp(p.angle <= 0 ? look(key.down, p.angle / 160) : look(key.through, p.angle / 130), 0, long - .001); A.weight = Math.max(1e-4, 1 - side); B.weight = Math.max(1e-4, side); mix.update(0);
+    const down = p.phase === 'down' || p.phase === 'through'; S.side += ((down ? 1 : 0) - S.side) * (1 - Math.exp(-dt * (down ? 26 : 9)));
+    A.time = clamp(look(key.back, -Math.min(0, p.angle) / 160), 0, long - .001); B.time = clamp(p.angle <= 0 ? look(key.down, p.angle / 160) : look(key.through, p.angle / 130), 0, long - .001); A.weight = Math.max(1e-4, 1 - S.side); B.weight = Math.max(1e-4, S.side); mix.update(0);
   }
+  /* the club head's path through the air: a ribbon from the lower shaft to the head. Going back it is pale, coming down it burns */
+  const N = 1200, geo = new THREE.BufferGeometry(), pos = new Float32Array(N * 6), col = new Float32Array(N * 8), idx = []; for (let i = 0; i < N - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 4)); geo.setIndex(idx); const ribbon = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false, toneMapped: false, premultipliedAlpha: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation })); ribbon.frustumCulled = false; ribbon.visible = false; flip.add(ribbon);
+  const stick = man.getObjectByName('golfer_club'), hand = man.getObjectByName('Bip01_R_Hand') ?? stick?.parent, head = new THREE.Vector3(), grip = new THREE.Vector3(), v = new THREE.Vector3(), w = new THREE.Vector3(); let far = -1; man.updateMatrixWorld(true); hand.getWorldPosition(w);
+  stick?.traverse(o => { if (!o.isMesh) return; const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i += 3) { const d = v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).distanceTo(w); if (d > far) { far = d; head.copy(stick.worldToLocal(v)); } } }); if (stick) stick.worldToLocal(grip.copy(w));
+  let count = 0; const lens = new THREE.PerspectiveCamera(27, 1.4, .1, 20);
+  function mark(hot) { if (!stick || count >= N) return; flip.updateMatrixWorld(true); flip.worldToLocal(stick.localToWorld(v.copy(head))); if (count && v.distanceTo(w) < .012) return; w.copy(v); const i = count++; flip.worldToLocal(stick.localToWorld(v.copy(grip).lerp(head, .45))); pos.set([v.x, v.y, v.z], i * 6); flip.worldToLocal(stick.localToWorld(v.copy(head))); pos.set([v.x, v.y, v.z], i * 6 + 3); col.set(/* from the panel's own green to the trail colour */ hot ? [0.0033, 0.0242, 0.0144, 1, 0.4128, 0.2779, 0.0704, 1] : [0.0033, 0.0242, 0.0144, 1, 0.0876, 0.14, 0.111, 1], i * 8); geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true; geo.setDrawRange(0, Math.max(0, (count - 1) * 6)); }
   return {
+    clear() { count = 0; film.side = 0; geo.setDrawRange(0, 0); }, mark,
+    /* the big slow motion view, seen a little from the side */
+    show(el, p, dt, right = true) {
+      const b = el.getBoundingClientRect(); if (!b.width) return; flip.scale.x = right ? 1 : -1; pose(p, 0); ribbon.visible = true; lens.aspect = b.width / b.height; const s = right ? 1 : -1; lens.position.set(1.15 * s, 1.35, 5.2); lens.lookAt(.02 * s, 1.08, 0); lens.updateProjectionMatrix();
+      const H = innerHeight; R.setScissorTest(true); R.setScissor(b.left, H - b.bottom, b.width, b.height); R.setViewport(b.left, H - b.bottom, b.width, b.height); R.render(sc, lens); R.setScissorTest(false); R.setViewport(0, 0, innerWidth, H); ribbon.visible = false;
+    },
     seen() { seen = performance.now(); }, get here() { return performance.now() - seen < 900; }, pose, scene: sc, man, key,
     render(el, dt, ready, p, right = true) {
-      const b = el.getBoundingClientRect(); if (!b.width) return; flip.scale.x = right ? 1 : -1; pose(p, dt);
+      const b = el.getBoundingClientRect(); if (!b.width) return; flip.scale.x = right ? 1 : -1; pose(p, dt, mine);
       const c = !this.here ? 'lost' : ready ? 'ready' : ''; if (c !== was) { was = c; el.className = c; }
       cam.aspect = b.width / b.height; cam.updateProjectionMatrix(); const H = innerHeight; R.setScissorTest(true); R.setScissor(b.left, H - b.bottom, b.width, b.height); R.setViewport(b.left, H - b.bottom, b.width, b.height); R.render(sc, cam); R.setScissorTest(false); R.setViewport(0, 0, innerWidth, H);
     },

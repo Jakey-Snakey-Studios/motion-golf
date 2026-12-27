@@ -8,6 +8,7 @@ import { TARGETS } from './ground.js';
 import { MouseSwing } from './mouse.js';
 import { GolfSwing } from './golfswing.js';
 import { SwingView } from './smooth.js';
+import { rebuild } from './replay.js';
 import { SwingNet } from './swingnet.js';
 import WEIGHTS from './swingnet.weights.js';
 import { createHud, drawConsole, drawTv } from './hud.js';
@@ -57,16 +58,31 @@ function swung(s) {
   if (G.phase !== 'ready') return;
   const c = clubById(G.club), hit = strike(c, { ...s, hand: hud.settings.hand }), fl = simulate({ speed: hit.speed, vla: hit.vla, hla: hit.hla, back: hit.back, side: hit.side, from: BALL });
   A.strikeSound(c, hit, hit.clubSpeed); A.duck(.55); keep();
-  G.shot = { swing: s, strike: hit, flight: fl, club: c.id }; G.t = 0; G.next = 0; G.phase = 'fly'; G.endAt = Math.max(1.2, Math.min(fl.time, fl.land.t + 3.2)); follow.on = false; hud.hint('');
+  G.shot = { swing: s, strike: hit, flight: fl, club: c.id }; G.t = 0; G.next = 0; G.clip = null; G.phase = 'fly'; G.endAt = Math.max(1.2, Math.min(fl.time, fl.land.t + 3.2)); follow.on = false; hud.hint('');
   S.ball.visible = S.blob.visible = false; G.away = false; out.ball.place(...BALL); out.tracer.start([1, .45, .12]); out.tracer.push(...BALL);
 }
 function finish() {
+  again(); /* the rebuilt swing knows its tempo better than the live one did */
   const s = G.shot, rec = hud.shot({ swing: s.swing, strike: s.strike, flight: s.flight, club: s.club }); history.push(rec); if (history.length > 12) history.shift();
-  out.tracer.end(); A.duck(1); G.phase = 'done'; G.wait = 1.7; tv(rec);
+  out.tracer.end(); A.duck(1); G.phase = 'done'; G.wait = replay.s ? replay.long + 1.2 : 1.7; tv(rec);
   const T = TARGETS[s.flight.target]; hud.hint(T ? `${T.name} Target` : ''); shown = '';
 }
+/* ---------- the swing replay: on trial with the corner golfer ---------- */
+const replay = { s: null, t: 0, long: 0, last: 0, hold: 0 }, box = document.createElement('section'); box.id = 'replay'; box.className = 'panel'; box.hidden = true; box.setAttribute('aria-label', 'Swing Replay');
+box.innerHTML = '<h3>Swing Replay</h3><div></div><dl><div><dt>Backswing</dt><dd></dd></div><div><dt>Downswing</dt><dd></dd></div><div><dt>Tempo</dt><dd></dd></div></dl>'; document.body.append(box); const stage3 = box.children[1], says = box.querySelectorAll('dd'), SLOW = .34;
+function again() {
+  replay.s = null; const s = G.shot?.swing; if (!GOLFER || !s || s.source !== 'cam' || hud.settings.replay === false) return; const r = rebuild(G.clip ?? body.a, s.t, clamp((body.own?.turn ?? 130) * 1.25 / 130, .6, 1.6)); if (!r) return;
+  s.back = r.back; s.down = r.down; s.tempo = G.shot.strike.tempo = r.tempo; replay.s = r; replay.t = replay.last = r.from; replay.hold = 0; replay.left = false; replay.long = (r.to - r.from) / SLOW + .9; mini?.clear(); [`${r.back.toFixed(2)} s`, `${r.down.toFixed(2)} s`, `${r.tempo.toFixed(1)} : 1`].forEach((t, i) => { says[i].textContent = t; });
+}
+function playback(dt) {
+  const r = replay.s, on = !!r && G.phase === 'done' && hud.mode === 'cam' && hud.screen === 'play' && !hud.busy; if (box.hidden === on) box.hidden = !on; if (!on) return;
+  /* taking a fresh stance or starting back: the player wants the next one, so the replay steps aside. Someone who never left the ball gets to see it all */
+  if (body.state !== 'address') replay.left = true; replay.hold = body.state === 'address' && replay.left ? replay.hold + dt : 0; if (replay.hold > .6 || body.state === 'back' && flow.x < -25) { box.hidden = true; teeUp(); return; }
+  replay.t = Math.min(r.to, replay.t + dt * SLOW); while (replay.last < replay.t) { replay.last = Math.min(replay.t, replay.last + .002); const x = r.at(replay.last); mini.pose({ angle: x, phase: replay.last < r.top ? 'back' : x < 0 ? 'down' : 'through' }, .0167); mini.mark(replay.last >= r.top); }
+  const x = r.at(replay.t); mini.show(stage3, { angle: x, phase: replay.t < r.top ? 'back' : x < 0 ? 'down' : 'through' }, .05, rightHanded());
+}
 function teeUp(quiet) {
-  G.phase = 'ready'; G.shot = null; G.away = false; follow.on = false; S.ball.position.set(...BALL); S.ball.visible = S.blob.visible = true; S.blob.position.set(BALL[0], S.matY + .002, BALL[2]); S.blob.scale.set(.07, 1, .07); out.ball.hide(); if (!quiet) A.teeUp(); hud.hint(''); shown = '';
+  G.phase = 'ready'; G.shot = null; replay.s = null; G.away = false; follow.on = false; S.ball.position.set(...BALL); S.ball.visible = S.blob.visible = true; S.blob.position.set(BALL[0], S.matY + .002, BALL[2]); S.blob.scale.set(.07, 1, .07); out.ball.hide(); if (!quiet) A.teeUp(); hud.hint(''); shown = '';
 }
 
 /* ---------- screens and settings ---------- */
@@ -165,6 +181,8 @@ const follow = { on: false, k: 0, p: V() }, dir = V(), eye = V(), tmp = [0, 0, 0
 let T = 0, last = 0;
 function fly(dt) {
   const f = G.shot.flight, was = G.t; G.t += dt;
+  /* the tracker forgets after six seconds, and long shots fly longer: keep this swing's pictures now, follow through included */
+  if (!G.clip && G.t > 1.25) G.clip = body.a.slice();
   /* fill the line in between slow frames, so the curve stays round */
   for (let q = was + 1 / 90; q < G.t; q += 1 / 90) { at(f, q, tmp); out.tracer.push(...tmp); }
   at(f, G.t, tmp); out.ball.place(...tmp); out.tracer.push(...tmp);
@@ -180,6 +198,7 @@ function practice(on = true) {
   if (!on) { if (body.learn) body.settle(); return; }
   track.asked = true; track.tries = 0; S.ball.visible = S.blob.visible = false; body.practise(3, n => { track.set = T + 2; S.ball.visible = S.blob.visible = true; if (n) A.teeUp(); keep(); });
 }
+if (GOLFER) document.getElementById('lReplay').hidden = false;
 function hints() {
   if (hud.mode === 'cam' && G.phase === 'ready' && !track.asked && !body.own) practice();
   if (body.learn) { if (hud.mode !== 'cam') practice(false); else if (T - track.seen < 1 && (track.tries += Math.min(.1, T - track.was)) > 45) practice(false); }
@@ -215,7 +234,7 @@ let away = false;
 const hideInFloor = [];
 function draw(dt) {
   R.info.reset(); S.reflect(cam, hideInFloor); R.render(scene, cam);
-  const show = !!mini && hud.mode === 'cam' && hud.screen === 'play'; if (view.hidden === show) view.hidden = !show; if (show) mini.render(view, dt, body.pose.ready, flow.pose, rightHanded());
+  const show = !!mini && hud.mode === 'cam' && hud.screen === 'play'; if (view.hidden === show) view.hidden = !show; if (mini && GOLFER) playback(dt); if (show) mini.render(view, dt, body.pose.ready, flow.pose, rightHanded());
 }
 let least = 0;
 function loop(now) { requestAnimationFrame(loop); if (asleep) { last = now; return; } if (least && now - last < least) return; const dt = clamp((now - last) / 1000, 0, .1); last = now; const t0 = TEST ? performance.now() : 0; step(dt); draw(dt); if (TEST) cpu.push(performance.now() - t0); }
@@ -232,5 +251,5 @@ async function boot() {
   for (let i = 0; i < 6; i++) { look.yaw = look.wy = i * 1.0472; step(.001); draw(.001); await new Promise(r => setTimeout(r)); } look.yaw = look.wy = 0;
   hud.progress(1); if (Q.has('cap')) least = 1000 / Number(Q.get('cap')) - 1; last = performance.now(); requestAnimationFrame(loop); hud.show('menu');
 }
-if (TEST) window.T = { flow, G, look, hud, mouse, body, R, cam, scene, cpu, track, history, onPose, A, get S() { return S; }, get out() { return out; }, get club() { return club; }, step, draw, finish, teeUp, swing: s => swung({ power: 1, path: 0, face: 0, tempo: 3, source: hud.mode, ...s }) };
+if (TEST) window.T = { set cap(ms) { least = ms; }, flow, replay, G, look, hud, mouse, body, R, cam, scene, cpu, track, history, onPose, A, get S() { return S; }, get out() { return out; }, get club() { return club; }, step, draw, finish, teeUp, swing: s => swung({ power: 1, path: 0, face: 0, tempo: 3, source: hud.mode, ...s }) };
 boot().catch(e => { console.error(e); hud.fail('The range could not load. Check your connection, then try again.'); });
