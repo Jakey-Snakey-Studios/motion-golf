@@ -30,6 +30,7 @@ export async function createGolfer(R) {
   let count = 0; const lens = new THREE.PerspectiveCamera(27, 1.4, .1, 20);
   function mark(hot) { if (!stick || count >= N) return; flip.updateMatrixWorld(true); flip.worldToLocal(stick.localToWorld(v.copy(head))); if (count && v.distanceTo(w) < .012) return; w.copy(v); const i = count++; flip.worldToLocal(stick.localToWorld(v.copy(grip).lerp(head, .45))); pos.set([v.x, v.y, v.z], i * 6); flip.worldToLocal(stick.localToWorld(v.copy(head))); pos.set([v.x, v.y, v.z], i * 6 + 3); col.set(/* from the panel's own green to the trail colour */ hot ? [0.0033, 0.0242, 0.0144, 1, 0.4128, 0.2779, 0.0704, 1] : [0.0033, 0.0242, 0.0144, 1, 0.0876, 0.14, 0.111, 1], i * 8); geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true; geo.setDrawRange(0, Math.max(0, (count - 1) * 6)); }
   return {
+    /* for the tests: where the club head is */ get tip() { return stick ? stick.localToWorld(head.clone()) : null; },
     clear() { count = 0; film.side = 0; geo.setDrawRange(0, 0); }, mark,
     /* the big slow motion view, seen a little from the side */
     show(el, p, dt, right = true) {

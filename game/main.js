@@ -53,6 +53,11 @@ function swingState(s, from) {
 function swung(s) {
   if (hud.busy || hud.mode !== s.source) return;
   if (s.practice) { A.ui('confirm'); return; }
+  /* the hit is known a moment before the drawn club gets there: the ball waits for the club, so it is one swing, one hit */
+  if (s.source === 'cam') { due = { s, wait: .16 }; return; } launch(s);
+}
+let due = null;
+function launch(s) {
   /* a webcam player who swings again while the last ball is still out gets a new one at once: its numbers are kept, and no swing is ever ignored */
   if (s.source === 'cam' && (G.phase === 'done' || G.phase === 'fly' && G.t > .8)) { if (G.phase === 'fly') finish(); teeUp(true); }
   if (G.phase !== 'ready') return;
@@ -224,7 +229,7 @@ function step(dt) {
   T += dt; const go = !hud.paused; mouse.tick(performance.now() / 1000);
   if (go) { if (G.phase === 'fly') fly(dt); else if (G.phase === 'done') { G.wait -= dt; if (G.wait <= 0) teeUp(); } if (hud.screen === 'play') hints(); }
   /* once the follow through is over the club goes, until the next ball */
-  const cams = hud.mode === 'cam', pose = cams ? flow.update(dt, body) : mouse.pose; if (G.phase === 'fly' && G.t > .25 && (cams ? body.pose : pose).phase !== 'through') G.away = true;
+  const cams = hud.mode === 'cam', pose = cams ? flow.update(dt, body) : mouse.pose; if (due && ((due.wait -= dt) <= 0 || flow.crossed || flow.mode === 'through')) { const s = due.s; due = null; if (cams && !hud.busy) launch(s); } if (G.phase === 'fly' && G.t > .25 && (cams ? body.pose : pose).phase !== 'through') G.away = true;
   club.update(dt, pose, G.phase !== 'done' && !G.away); camera(dt); out.update(T, go ? dt : 0, cam);
   /* the numbers step aside while the player looks round the room */
   const off = Math.abs(look.yaw - Math.round(look.yaw / 6.283185) * 6.283185) > .55; if (off !== away) { away = off; document.body.classList.toggle('away', off); }
@@ -251,5 +256,5 @@ async function boot() {
   for (let i = 0; i < 6; i++) { look.yaw = look.wy = i * 1.0472; step(.001); draw(.001); await new Promise(r => setTimeout(r)); } look.yaw = look.wy = 0;
   hud.progress(1); if (Q.has('cap')) least = 1000 / Number(Q.get('cap')) - 1; last = performance.now(); requestAnimationFrame(loop); hud.show('menu');
 }
-if (TEST) window.T = { set cap(ms) { least = ms; }, flow, replay, G, look, hud, mouse, body, R, cam, scene, cpu, track, history, onPose, A, get S() { return S; }, get out() { return out; }, get club() { return club; }, step, draw, finish, teeUp, swing: s => swung({ power: 1, path: 0, face: 0, tempo: 3, source: hud.mode, ...s }) };
+if (TEST) window.T = { set cap(ms) { least = ms; }, flow, replay, G, look, hud, mouse, body, R, cam, scene, cpu, track, history, onPose, A, get S() { return S; }, get out() { return out; }, get club() { return club; }, get mini() { return mini; }, step, draw, finish, teeUp, swing: s => swung({ power: 1, path: 0, face: 0, tempo: 3, source: hud.mode, ...s }) };
 boot().catch(e => { console.error(e); hud.fail('The range could not load. Check your connection, then try again.'); });

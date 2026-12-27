@@ -12,9 +12,9 @@ const SHAPE = { dr: ['driver'], '3w': ['wood', 'driver'], '5w': ['wood', 'driver
 export function levers(pose, top = -92) {
   const k = clamp(pose?.k || 0, 0, 1), a = clamp(pose?.angle || 0, -170, 170);
   if (pose?.phase === 'back') return { arm: a, wrist: -92 * ease(clamp((-a - 25) / 85, 0, 1)) };
-  /* the hinge is held on the way down and let go late, which is what makes the head fast */
-  if (pose?.phase === 'down') return { arm: a, wrist: Math.max(top, -92 * ease(clamp((-a - 6) / 62, 0, 1))) };
-  if (pose?.phase === 'through') return { arm: a, wrist: 96 * ease(clamp((a - 30) / 95, 0, 1)) };
+  /* the hinge is held on the way down, lets go faster and faster, and turns over past the ball at the very same rate: the head is quickest at the ball, with no hitch there */
+  if (pose?.phase === 'down') { const u = 1 - clamp(-a / 95, 0, 1); return { arm: a, wrist: Math.max(-92, top) * (1 - u * u) }; }
+  if (pose?.phase === 'through') { const u = 1 - clamp(a / 99, 0, 1); return { arm: a, wrist: 96 * (1 - u * u) }; }
   return { arm: 0, wrist: 0, k };
 }
 export function createClub({ scene, heads, ball, matY = ball.y - .02135 }) {
