@@ -17,7 +17,7 @@ import { createHud, drawConsole, drawTv } from './hud.js';
 import { createStage } from './stage.js';
 import { loadOutfield, createOutfield } from './outfield.js';
 import { createClub } from './club.js';
-import { createHands } from './hands.js';
+import { createHands, Aim } from './hands.js';
 import { openWebcam } from './webcam.js';
 import { CREDITS } from './credits.js';
 
@@ -43,6 +43,21 @@ const AIM_MAX = .36, aim = { to: 0, at: 0 };
 /* + = left, radians. A new direction means a new ball */
 function setAim(a) { if (G.phase === 'fly') return; if (G.phase === 'done') teeUp(true); aim.to = clamp(a, -AIM_MAX, AIM_MAX); }
 const home = () => { look.wy = Math.round(look.wy / 6.283185) * 6.283185; look.wp = PITCH; };
+/* ---------- 360 view: put the club down and look about, from the tee, the lounge or the front edge ---------- */
+const SPOTS = { Tee: [EYE, 0], Lounge: [V(-.1, 1.62, 3.25), Math.PI], Edge: [V(.75, 1.66, -1.35), 0] }, LOOK = Q.has('look'), /* on trial at ?look until Jacob says yes */ roam = { on: false, spot: 'Tee', k: 0, eye: V(), drift: false };
+$('aLook').hidden = $('bLook').hidden = !LOOK;
+function lookRound(on) {
+  if (on === roam.on || on && (!LOOK || hud.busy || !S)) return; roam.on = on; document.body.classList.toggle('around', on); $('around').hidden = !on; look.drag = null; mouse.cancel(); A.ui(on ? 'confirm' : 'back');
+  if (on) { if (G.phase !== 'ready') { if (G.phase === 'fly') finish(); teeUp(true); } body.reset(); body.sleep(); const up = turn.point; turn.reset(); turn.point = up; goSpot('Tee'); roam.drift = true; hud.hint('', ''); shown = ''; }
+  else { roam.spot = 'Tee'; home(); if (turn.point && !hands.up) turn.lowered(); }
+}
+function goSpot(id) { roam.spot = id; roam.drift = false; const a = SPOTS[id][1]; look.wy = a + Math.round((look.wy - a) / 6.283185) * 6.283185; look.wp = id === 'Tee' ? PITCH : -.12; for (const k of Object.keys(SPOTS)) $('v' + k).setAttribute('aria-pressed', k === id); }
+/* by hand: point to the side to turn that way, and up or down to tilt */
+function steer(dt) {
+  if (!roam.on || hud.busy) return; if (look.drag || held.size) roam.drift = false; const p = hud.mode === 'cam' && hands.up ? hands.p : null;
+  if (p && !hands.over && p.y < .74) { const x = p.x - .5, v = Math.sign(x) * Math.max(0, Math.abs(x) - .13) / .37; roam.drift = false; look.wy -= v * Math.abs(v) ** .4 * 1.5 * dt; const y = p.y < .5 ? .7 - p.y * 1.5 : -.05 - (p.y - .5) * 2.2; look.wp += (y - look.wp) * (1 - Math.exp(-dt * 2.5)); }
+  else if (roam.drift) look.wy -= dt * .16;
+}
 const rightHanded = () => hud.settings.hand !== 'left';
 
 /* ---------- swings ---------- */
@@ -99,16 +114,16 @@ const hud = createHud({
   clubs: CLUBS, club: '7i', credits: CREDITS,
   onClub: id => { G.club = id; club?.use(id); consoleDraw(); },
   onPlay: async (kind, say) => {
-    const n = ++plays; want = kind; A.unlock(); sound(); if (kind === 'cam') await webcam(say); else closeCam(); aim.to = 0; turn.reset(); body.asleep = kind === 'cam';
+    lookRound(false); const n = ++plays; want = kind; A.unlock(); sound(); if (kind === 'cam') await webcam(say); else closeCam(); aim.to = 0; turn.reset(); body.asleep = kind === 'cam';
     /* the player chose something else while the camera was starting */
     if (n !== plays) { if (want === 'mouse') closeCam(); return false; }
     home(); teeUp(true); return true;
   },
   onPause: p => { if (p) { mouse.cancel(); body.reset(); const up = turn.point; turn.reset(); turn.point = up; body.sleep(); look.drag = null; A.duck(.35); } else A.duck(G.phase === 'fly' ? .55 : 1); },
   onSetting: (k, v) => { if (k === 'music' || k === 'sfx') A.setVol({ [k]: v }); if (k === 'hand') handed(v); if (k === 'units') tv(history[history.length - 1]); },
-  onMenu: () => { plays++; want = ''; mouse.cancel(); body.reset(); out?.tracer.clear(); aim.to = 0; turn.reset(); if (S) teeUp(true); A.duck(1); home(); },
+  onMenu: () => { lookRound(false); plays++; want = ''; mouse.cancel(); body.reset(); out?.tracer.clear(); aim.to = 0; turn.reset(); if (S) teeUp(true); A.duck(1); home(); },
   onUi: n => { A.unlock(); A.ui(n); },
-  onPractice: () => { if (G.phase !== 'ready') { if (G.phase === 'fly') finish(); teeUp(true); } body.reset(); practice(); },
+  onPractice: () => { lookRound(false); if (G.phase !== 'ready') { if (G.phase === 'fly') finish(); teeUp(true); } body.reset(); practice(); },
 });
 function sound() { A.setVol(hud.settings); A.place('range'); A.neighbour(true); if (!G.music) { G.music = true; A.music(0); } }
 /* browsers only allow sound after a click or key */
@@ -126,20 +141,20 @@ function touched(e) {
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('pointerdown', e => {
   if (hud.busy) return; canvas.setPointerCapture(e.pointerId);
-  if (e.button) { look.drag = [e.clientX, e.clientY]; return; }
+  if (e.button || roam.on) { look.drag = [e.clientX, e.clientY]; return; }
   const id = touched(e); if (id) { A.ui('press'); if (id === 'next') { if (G.phase === 'done') teeUp(); } else if (G.phase !== 'fly') { G.club = id; hud.club(id); club.use(id); consoleDraw(); } return; }
   if (G.phase === 'done') teeUp();
   if (hud.mode === 'mouse' && G.phase === 'ready') { G.low = e.clientY > H * .92; mouse.down(e.clientX, e.clientY, e.timeStamp / 1000); }
 });
 canvas.addEventListener('pointermove', e => {
-  if (look.drag) { look.wy -= (e.clientX - look.drag[0]) / H * 2.4; look.wp = clamp(look.wp - (e.clientY - look.drag[1]) / H * 1.8, -LOOK_MAX, LOOK_MAX * .8); look.drag = [e.clientX, e.clientY]; return; }
+  if (look.drag) { /* in the 360 view the picture is taken hold of and pulled along */ const g = roam.on ? -.6 : 1; look.wy -= (e.clientX - look.drag[0]) / H * 2.4 * g; look.wp = clamp(look.wp - (e.clientY - look.drag[1]) / H * 1.8 * g, -LOOK_MAX, LOOK_MAX * .8); look.drag = [e.clientX, e.clientY]; return; }
   /* the button came up without the page being told */
   if (mouse.held && !(e.buttons & 1)) mouse.up();
   const all = e.getCoalescedEvents?.() ?? []; for (const q of all.length ? all : [e]) mouse.move(q.clientX, q.clientY, q.timeStamp / 1000);
 });
 const letGo = () => { look.drag = null; mouse.up(); }; canvas.addEventListener('pointerup', letGo); canvas.addEventListener('pointercancel', letGo); addEventListener('blur', () => { letGo(); held.clear(); });
 const TURN = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], KeyA: [1, 0], KeyD: [-1, 0] };
-addEventListener('keydown', e => { if (hud.busy) return; if (TURN[e.code]) { held.add(e.code); e.preventDefault(); } if (e.code === 'KeyR') home(); if (e.code === 'Space') { e.preventDefault(); if (G.phase === 'done') teeUp(); } });
+addEventListener('keydown', e => { if (hud.busy) return; if (TURN[e.code]) { held.add(e.code); e.preventDefault(); } if (e.code === 'KeyR') home(); if (e.code === 'KeyV' && !e.repeat) lookRound(!roam.on); if (e.code === 'Space') { e.preventDefault(); if (roam.on) lookRound(false); else if (G.phase === 'done') teeUp(); } });
 addEventListener('keyup', e => held.delete(e.code));
 /* the pointer goes only while a swing is under way; on every menu it stays */
 let cursor = ''; const point = c => { if (c !== cursor) { cursor = c; canvas.style.cursor = c; } };
@@ -148,15 +163,16 @@ let cursor = ''; const point = c => { if (c !== cursor) { cursor = c; canvas.sty
 const video = document.createElement('video'); video.muted = video.playsInline = true;
 const track = { lm: null, ms: 0, n: 0, seen: -9, on: '', at: 0, gap: .033, tip: 0, set: -9, was: 0, tries: 0, asked: false }; let marker = null, mini = null, lastV = -1, upSince = 0, asleep = false, opening = null;
 const view = document.createElement('div'); view.id = 'view'; view.hidden = true; view.setAttribute('aria-label', 'Your Movement'); document.body.append(view);
-const hands = createHands({ root: () => hud.root() ?? (reaching() ? $('reach') : null), skip: hud.handsSkip, onAim: () => A.ui('hover'), onPress: () => {}, size: () => (body.T || 0) * .7, onGlide: (way, dt) => setAim(aim.to + way * dt * .32), extra: flags, onSpot: q => { spot = q; }, art: true, how: () => marker?.palmOn ? 'Raise A Hand To Point. Close It To Click, Or Hold Still' : 'Raise A Hand To Point. Hold Still On A Button To Click' });
+const hands = createHands({ root: () => hud.root() ?? (roam.on ? $('around') : reaching() ? $('reach') : null), skip: hud.handsSkip, onAim: () => A.ui('hover'), onPress: () => {}, size: () => (body.T || 0) * .7, onGlide: (way, dt) => setAim(aim.to + way * dt * .32), extra: flags, onSpot: q => { spot = q; }, art: true, how: () => marker?.palmOn ? 'Raise A Hand To Point. Close It To Click, Or Hold Still' : 'Raise A Hand To Point. Hold Still On A Button To Click' });
 /* ---------- hand controls at the tee ---------- */
-const reaching = () => turn.point && hud.mode === 'cam' && hud.screen === 'play' && !hud.busy && G.phase !== 'fly'; let spot = null;
+const reaching = () => !roam.on && turn.point && hud.mode === 'cam' && hud.screen === 'play' && !hud.busy && G.phase !== 'fly'; let spot = null;
 const mark = document.createElement('div'); mark.id = 'mark'; mark.hidden = true; mark.innerHTML = '<span></span>'; document.body.append(mark);
-$('aL').onclick = () => setAim(aim.to + .035); $('aR').onclick = () => setAim(aim.to - .035); $('aC').onclick = () => { A.ui('press'); setAim(0); }; $('aClub').onclick = () => { if (G.phase === 'done') teeUp(true); hud.show('clubs'); }; $('aMenu').onclick = () => hud.pause();
+$('aL').onclick = () => setAim(aim.to + .035); $('aR').onclick = () => setAim(aim.to - .035); $('aC').onclick = () => { A.ui('press'); setAim(0); }; $('aClub').onclick = () => { if (G.phase === 'done') teeUp(true); hud.show('clubs'); }; $('aMenu').onclick = () => hud.pause(); $('aLook').onclick = $('bLook').onclick = () => lookRound(true);
+for (const id of Object.keys(SPOTS)) $('v' + id).onclick = () => { A.ui('press'); goSpot(id); }; $('vBack').onclick = () => lookRound(false);
 /* a target on the range can be pointed at too: hold still on it and the player turns to face it */
 const onScreen = (x, y, z) => { eyeV.set(x, y, z).project(cam); return eyeV.z < 1 ? [(eyeV.x + 1) / 2 * W, (1 - eyeV.y) / 2 * H] : null; }, eyeV = V();
 function flags() {
-  if (hud.root() || !box.hidden) return []; const cover = ['map', 'card'].map(id => $(id)).filter(e => !e.hidden).map(e => e.getBoundingClientRect()), list = [];
+  if (hud.root() || roam.on || !box.hidden) return []; const cover = ['map', 'card'].map(id => $(id)).filter(e => !e.hidden).map(e => e.getBoundingClientRect()), list = [];
   TARGETS.forEach((q, i) => { const p = onScreen(q.x, q.top ?? q.y, q.z), r = H * .045; if (!p || p[0] < 0 || p[0] > W || cover.some(c => p[0] > c.left && p[0] < c.right && p[1] > c.top && p[1] < c.bottom)) return; list.push({ key: 'flag' + i, x: p[0] - r * 1.4, y: p[1] - r, w: r * 2.8, h: r * 2, name: q.name, at: p, press: () => { A.ui('confirm'); setAim(Math.atan2(BALL[0] - q.x, BALL[2] - q.z)); } }); });
   return list;
 }
@@ -190,17 +206,19 @@ function pump(now, meta) {
 /* one camera picture: menus first, then the pause sign, then the swing. Times are when the camera took it */
 const grab = new Grab();
 function onPose(lm, wl, t, hand) {
-  track.lm = lm || null; const asp = video.videoWidth / video.videoHeight || 4 / 3, was = hud.root() || reaching(); const click = hand !== undefined && grab.push(hand ? opened(hand) : null); if (hand) hands.shut(grab.closed); hands.push(lm, asp, performance.now() / 1000, click);
+  track.lm = lm || null; const asp = video.videoWidth / video.videoHeight || 4 / 3, was = hud.root() || roam.on || reaching(); const click = hand !== undefined && grab.push(hand ? opened(hand) : null); if (hand) hands.shut(grab.closed); hands.push(lm, asp, performance.now() / 1000, click);
   /* the next picture brings the hand up close, while there is one to look at */
   if (marker) { const on = was && hands.up && lm; marker.crop = on ? around(lm, hands.side, body.T || .3, video.videoWidth || 1280, video.videoHeight || 720) : null; if (!on) { grab.reset(); hands.shut(false); } } /* the hand went down: back to the ball */ if (was && turn.point && !hands.up) turn.lowered();
   if (lm) { track.seen = T; /* the figure only moves for a player who is in position, not for one on the way in or out */ if (body.placed) mini?.seen(); }
   if (hud.busy || hud.mode !== 'cam') { upSince = 0; return; }
   if (lm && apartUp(lm)) { upSince ||= t; if (t - upSince > .8) { upSince = 0; body.reset(); hud.pause(); return; } } else upSince = 0;
+  /* looking round: the swing reader stays asleep */
+  if (roam.on) return;
   /* a dim room makes a webcam slow down to 15 or even 10 pictures a second. Say so once, for a few seconds */
   const gap = t - track.at; track.at = t; if (gap > 0 && gap < .5) { track.gap += (gap - track.gap) * .05; if (track.gap > .05 && G.phase === 'ready') track.tip += gap; }
   body.push(lm ? { t, wl, lm, asp: video.videoWidth / video.videoHeight || 16 / 9 } : { t });
   {
-    const now = turn.push(t, lm, body); if (now === 'raise') { home(); A.ui('confirm'); hands.rising(0); } else if (!turn.point) { const w = lm?.[turn.side > 0 ? 16 : 15]; hands.rising(w ? turn.k : 0, w ? clamp(1 - w.x, .05, .95) : 0, w ? clamp(w.y, .08, .92) : 0); }
+    const now = turn.push(t, lm, body); if (now === 'raise') { home(); A.ui('confirm'); hands.rising(0); } else if (!turn.point) { const w = lm && turn.k > 0 ? Aim.spot(lm, asp, turn.side, (body.T || 0) * .7) : null; hands.rising(w ? turn.k : 0, w?.x ?? 0, w?.y ?? 0); }
   }
 }
 /* both hands over the head and apart. At the top of a swing and at the finish the hands are together, so those never pause */
@@ -230,6 +248,7 @@ function practice(on = true) {
   track.asked = true; track.tries = 0; S.ball.visible = S.blob.visible = false; body.practise(3, n => { track.set = T + 2; S.ball.visible = S.blob.visible = true; if (n) A.teeUp(); keep(); });
 }
 function hints() {
+  if (roam.on) return;
   if (hud.mode === 'cam' && G.phase === 'ready' && !track.asked && !body.own) practice();
   if (body.learn) { if (hud.mode !== 'cam') practice(false); else if (T - track.seen < 1 && (track.tries += Math.min(.1, T - track.was)) > 45) practice(false); }
   track.was = T;
@@ -243,7 +262,9 @@ function camera(dt) {
   const e = 1 - Math.exp(-dt * 11), s = rightHanded() ? 1 : -1; look.yaw += (look.wy - look.yaw) * e; look.pitch += (look.wp - look.pitch) * e;
   /* the player, the club and the view turn about the ball together */
   aim.at += (aim.to - aim.at) * (1 - Math.exp(-dt * 7)); if (Math.abs(aim.to - aim.at) < 1e-4) aim.at = aim.to; club?.aim(aim.at); const ca = Math.cos(aim.at), sa = Math.sin(aim.at), ex = EYE.x * s - BALL[0], ez = EYE.z - BALL[2], yaw = look.yaw + aim.at;
-  eye.set(BALL[0] + ex * ca + ez * sa, EYE.y, BALL[2] - ex * sa + ez * ca); if (hud.screen === 'menu' || hud.screen === 'load') look.wy = Math.sin(T * .06) * .22;
+  eye.set(BALL[0] + ex * ca + ez * sa, EYE.y, BALL[2] - ex * sa + ez * ca); 
+  steer(dt); roam.k += ((roam.on && roam.spot !== 'Tee' ? 1 : 0) - roam.k) * (1 - Math.exp(-dt * 4)); if (roam.k < .002) roam.eye.copy(SPOTS[roam.spot][0]); else { if (roam.spot !== 'Tee') roam.eye.lerp(SPOTS[roam.spot][0], 1 - Math.exp(-dt * 4)); eye.lerp(roam.eye, roam.k); }
+  if (hud.screen === 'menu' || hud.screen === 'load') look.wy = Math.sin(T * .06) * .22;
   dir.set(-Math.sin(yaw) * Math.cos(look.pitch), Math.sin(look.pitch), -Math.cos(yaw) * Math.cos(look.pitch)); qa.setFromRotationMatrix(m4.lookAt(V0, dir, UP));
   /* the camera stays at the tee and turns to watch the ball, closing in as it gets further away */
   const watch = G.phase === 'fly' && G.t > .35 && !look.drag && !held.size; follow.k += ((watch ? 1 : 0) - follow.k) * (1 - Math.exp(-dt * (watch ? 2.2 : 3.2)));
@@ -257,11 +278,11 @@ function step(dt) {
   if (go) { if (G.phase === 'fly') fly(dt); else if (G.phase === 'done') { G.wait -= dt; if (G.wait <= 0) teeUp(); } if (hud.screen === 'play') hints(); }
   /* once the follow through is over the club goes, until the next ball */
   if (SHOW && hud.screen === 'play') demoStep(dt); const cams = hud.mode === 'cam', pose = SHOW ? demoPose() : cams ? flow.update(dt, body) : mouse.pose; if (due && ((due.wait -= dt) <= 0 || flow.crossed || flow.mode === 'through')) { const s = due.s; due = null; if (cams && !hud.busy) launch(s); } if (G.phase === 'fly' && G.t > .25 && (cams ? body.pose : pose).phase !== 'through' || SHOW && demo.t > 3.3) G.away = true;
-  club.update(dt, pose, G.phase !== 'done' && !G.away); camera(dt); out.update(T, go ? dt : 0, cam);
+  club.update(dt, pose, G.phase !== 'done' && !G.away && !roam.on); hands.tick(dt); camera(dt); out.update(T, go ? dt : 0, cam);
   marking();
   /* the numbers step aside while the player looks round the room */
   const off = Math.abs(look.yaw - Math.round(look.yaw / 6.283185) * 6.283185) > .55; if (off !== away) { away = off; document.body.classList.toggle('away', off); }
-  const m = hud.mode === 'mouse' && mouse.held && !hud.busy; point(look.drag ? 'grabbing' : m ? 'none' : '');
+  const m = hud.mode === 'mouse' && mouse.held && !hud.busy; point(look.drag ? 'grabbing' : roam.on ? 'grab' : m ? 'none' : '');
 }
 let away = false;
 /* ---------- the Showcase film: #showcase in the address plays the range by itself ---------- */
@@ -277,7 +298,7 @@ function demoStep(dt) {
 const hideInFloor = [];
 function draw(dt) {
   R.info.reset(); S.reflect(cam, hideInFloor); R.render(scene, cam);
-  const show = !!mini && hud.mode === 'cam' && hud.screen === 'play'; if (view.hidden === show) view.hidden = !show; if (mini) playback(dt); if (show) mini.render(view, dt, body.pose.ready, flow.pose, rightHanded());
+  const show = !!mini && !roam.on && hud.mode === 'cam' && hud.screen === 'play'; if (view.hidden === show) view.hidden = !show; if (mini) playback(dt); if (show) mini.render(view, dt, body.pose.ready, flow.pose, rightHanded());
 }
 let least = 0;
 function loop(now) { requestAnimationFrame(loop); if (asleep) { last = now; return; } if (least && now - last < least) return; const dt = clamp((now - last) / 1000, 0, .1); last = now; const t0 = TEST ? performance.now() : 0; step(dt); draw(dt); if (TEST) cpu.push(performance.now() - t0); }
@@ -294,5 +315,5 @@ async function boot() {
   for (let i = 0; i < 6; i++) { look.yaw = look.wy = i * 1.0472; step(.001); draw(.001); await new Promise(r => setTimeout(r)); } look.yaw = look.wy = 0;
   hud.progress(1); if (Q.has('cap')) least = 1000 / Number(Q.get('cap')) - 1; last = performance.now(); requestAnimationFrame(loop); if (SHOW) { document.body.classList.add('show'); hud.show('play'); document.documentElement.classList.remove('sc-wait'); } else hud.show('menu');
 }
-if (TEST) window.T = { set cap(ms) { least = ms; }, flow, turn, aim, setAim, hands, flags, grab, get marker() { return marker; }, replay, G, look, hud, mouse, body, R, cam, scene, cpu, track, history, onPose, A, get S() { return S; }, get out() { return out; }, get club() { return club; }, get mini() { return mini; }, step, draw, finish, teeUp, swing: s => swung({ power: 1, path: 0, face: 0, tempo: 3, source: hud.mode, ...s }) };
+if (TEST) window.T = { roam, lookRound, goSpot, set cap(ms) { least = ms; }, flow, turn, aim, setAim, hands, flags, grab, get marker() { return marker; }, replay, G, look, hud, mouse, body, R, cam, scene, cpu, track, history, onPose, A, get S() { return S; }, get out() { return out; }, get club() { return club; }, get mini() { return mini; }, step, draw, finish, teeUp, swing: s => swung({ power: 1, path: 0, face: 0, tempo: 3, source: hud.mode, ...s }) };
 boot().catch(e => { console.error(e); hud.fail('The range could not load. Check your connection, then try again.'); });

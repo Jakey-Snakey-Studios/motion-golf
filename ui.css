@@ -86,7 +86,8 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible,a:focus-visibl
 #hint{position:absolute;left:50%;bottom:3rem;transform:translateX(-50%);max-width:88rem;padding:1.3rem 3.2rem;border-radius:4rem;background:#0a2c23e6;font-size:3rem;line-height:4rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hint.warn{background:var(--ember)}
 #bPause{position:absolute;right:3rem;bottom:3rem;width:20rem;height:8rem;background:#0a2c23e6}
-#bPause:hover{background:var(--lift)}
+#bLook{position:absolute;right:25rem;bottom:3rem;width:22rem;height:8rem;background:#0a2c23e6}
+#bPause:hover,#bLook:hover{background:var(--lift)}
 /* the webcam player's own figure. main.js draws it on the game canvas underneath, so this is only the frame */
 #view{position:fixed;right:3rem;bottom:13rem;width:32rem;height:24rem;border:.3rem solid var(--brass);border-radius:.4rem;pointer-events:none}
 #replay{position:fixed;left:48rem;top:12rem;width:80rem;height:66rem;padding:0;overflow:hidden;background:none;pointer-events:none;display:flex;flex-direction:column}
@@ -153,8 +154,8 @@ input[type=range]{width:44rem;height:4rem;margin:0;accent-color:var(--amber);cur
 #hand.left svg{transform:scaleX(-1)}
 #hand.art i{left:-5.4rem;top:-5.4rem;width:10.8rem;height:10.8rem;background:conic-gradient(var(--amber) calc(var(--k,0)*360deg),#faf0da55 0);-webkit-mask:radial-gradient(circle,#0000 4.3rem,#000 4.4rem);mask:radial-gradient(circle,#0000 4.3rem,#000 4.4rem)}
 #hand.rising i{opacity:.75;transform:scale(.8)}
-#reach{position:absolute;left:50%;bottom:16rem;transform:translateX(-50%);display:flex;gap:1.4rem;padding:1.4rem;border-radius:2.6rem;background:#0a2c23e6}
-#reach button{width:20rem;height:10rem;padding:0 1rem;font-size:2.8rem;line-height:1.1}
+#reach{position:absolute;left:50%;bottom:16rem;transform:translateX(-50%);display:flex;gap:1.2rem;padding:1.4rem;border-radius:2.6rem;background:#0a2c23e6}
+#reach button{width:17.6rem;height:10rem;padding:0 1rem;font-size:2.8rem;line-height:1.1}
 #reach button[data-glide].aimed{background:var(--amber);color:var(--ink)}
 #mark{position:fixed;left:0;top:0;pointer-events:none;white-space:nowrap}
 #mark span{position:absolute;left:0;top:0;transform:translate(-50%,-100%);padding:.6rem 2rem;border-radius:3rem;background:#0a2c23e6;border:.3rem solid var(--amber);font-size:2.6rem}
@@ -174,3 +175,10 @@ dialog[open]{animation:rise .22s ease-out}
 /* looking round the room: the shot panels fade out of the way */
 #card,#map{transition:opacity .35s}
 body.away #card,body.away #map{opacity:0;pointer-events:none}
+
+/* 360 view: only its own buttons stay on screen */
+#around{position:absolute;left:50%;bottom:3rem;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:1.4rem;width:104rem;padding:1.4rem;border-radius:2.6rem;background:#0a2c23e6}
+#around p{flex:0 0 100%;text-align:center;font-size:2.6rem;color:var(--dim)}
+#around button{width:23rem;height:9rem;padding:0 1rem;font-size:2.8rem}
+#around button[aria-pressed=true]{outline:.4rem solid var(--amber)}
+body.around #map,body.around #card,body.around #chip,body.around #live,body.around #hint,body.around #reach,body.around #bLook,body.around #bPause{display:none}
