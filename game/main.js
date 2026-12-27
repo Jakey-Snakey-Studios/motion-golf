@@ -54,7 +54,7 @@ function swung(s) {
   if (hud.busy || hud.mode !== s.source) return;
   if (s.practice) { A.ui('confirm'); return; }
   /* the hit is known a moment before the drawn club gets there: the ball waits for the club, so it is one swing, one hit */
-  if (s.source === 'cam') { due = { s, wait: .16 }; return; } launch(s);
+  if (s.source === 'cam') { due = { s, wait: .24 }; return; } launch(s);
 }
 let due = null;
 function launch(s) {
@@ -170,7 +170,7 @@ function pump(now, meta) {
 /* one camera picture: menus first, then the pause sign, then the swing. Times are when the camera took it */
 function onPose(lm, wl, t) {
   track.lm = lm || null; hands.push(lm, video.videoWidth / video.videoHeight || 4 / 3, performance.now() / 1000);
-  if (lm) { track.seen = T; if (GOLFER) mini?.seen(); else mini?.pose(lm, wl); }
+  if (lm) { track.seen = T; /* the figure only moves for a player who is in position, not for one on the way in or out */ if (body.placed) { if (GOLFER) mini?.seen(); else mini?.pose(lm, wl); } }
   if (hud.busy || hud.mode !== 'cam') { upSince = 0; return; }
   if (lm && apartUp(lm)) { upSince ||= t; if (t - upSince > .8) { upSince = 0; body.reset(); hud.pause(); return; } } else upSince = 0;
   /* a dim room makes a webcam slow down to 15 or even 10 pictures a second. Say so once, for a few seconds */

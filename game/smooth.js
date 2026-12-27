@@ -20,7 +20,7 @@ export class SwingView {
     if (t !== this.t) this.look(t, body, s, hit);
     if (struck) {
       if (this.mode === 'follow') this.go(); else if (this.mode === 'forward') { this.took.push(this.el); if (this.took.length > 5) this.took.shift(); }
-      this.fired = true; this.since = 0; this.due = clamp(-this.x / 1050, .02, .12);
+      this.fired = true; this.since = 0; /* never a rushed swing, even when the camera missed the way down: the ball can wait */ this.due = Math.max(clamp(-this.x / 1050, .02, .12), Math.min(.19, .2 * clamp(-this.x / 90, 0, 1) - this.el));
     }
     const n = Math.max(1, Math.ceil(dt / .004)), d = dt / n; for (let i = 0; i < n; i++) this[this.mode](d, hit); return this.pose;
   }
@@ -37,11 +37,13 @@ export class SwingView {
     if (s === 'address' || this.peak === null || h > this.peak) this.peak = h; const H = this.peak - body.base, drop = this.peak - h;
     /* one falling picture settles it after a proper backswing; after a small one it takes two, or hands that are only being lowered would swing the club */
     this.falls = v < -1.3 ? (this.falls || 0) + 1 : 0; const big = H > .66 * clamp((body.own?.turn ?? 110) * 1.25 / 130, .6, 1.6);
-    if (this.mode === 'follow' && H > .42 && this.x < -18 && drop > Math.max(.12, H * .14) && this.falls >= (big ? 1 : 2)) return this.go();
+    if (this.mode === 'follow' && H > .42 && this.x < -18 && drop > Math.max(.12, H * .14) && this.falls >= (big ? 1 : 2) && this.held(body, t)) return this.go();
     /* a small drop is the tracker, not the player. Hands that are slowly lowered take the club with them */
     if (s !== 'address' && drop < Math.max(.15, H * .24)) { const a = this.angle(this.peak, body, H); this.rate = a < this.goal ? (a - this.goal) / gap : 0; this.goal = a; }
     else { this.goal = this.angle(h, body, H); this.rate = 0; }
   }
+  /* a club is held with both hands close together, taken back in one go, by somebody who stays about as tall */
+  held(body, t) { const w = body.w; if (!w) return true; const a = w.a.filter(o => o.h > body.base + (w.top - body.base) * .5), g = a.map(o => o.gap).sort((p, q) => p - q), y = w.a.map(o => o.sy); return t - w.from < 2.8 && (!g.length || g[g.length >> 1] < .75) && (Math.max(...y) - Math.min(...y)) / body.T < .5; }
   follow(d) {
     this.age += d; const on = Math.min(this.age, this.gap, .1), aim = clamp(this.goal + clamp(this.rate, -650, 0) * on * .8, -160, 0), w = this.x > 0 ? 7 : this.goal < -1 ? 19 : 12;
     this.v += (w * w * (aim - this.x) - 2 * w * this.v) * d; this.x += this.v * d;

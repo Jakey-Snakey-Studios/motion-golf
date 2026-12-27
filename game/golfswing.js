@@ -13,6 +13,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const median = a => { const s = [...a].sort((p, q) => p - q), n = s.length; return n ? (s[(n - 1) >> 1] + s[n >> 1]) / 2 : 0; };
 /* torso lengths and seconds */
 const R = {
+  still: .3, walk: .45, away: .45, awayBusy: 1, apartNow: .95,
   low: -.42, ready: .3, rise: .5, apart: .8, fall: 3, dip: .6, end: 1.6, gentle: 1.4, rise2: .55, rise2In: .6, downMax: .75, backMin: .16, backMax: 5, lost: .5, finish: .9, again: .9,
   torso: .5, usual: 3.6, full: 1.25,
   /* how sure the learned reader (swingnet.js) must be: when the rules saw a clear swing, a doubtful one, or none at all */
@@ -20,8 +21,8 @@ const R = {
 };
 
 export class GolfSwing {
-  constructor({ hand = 'right', onState, onSwing, net = null } = {}) { this.net = net; this.ease = 1; this.own = this.learn = null; this.hand = hand; this.onState = onState; this.onSwing = onSwing; this.known = []; this.reset(); }
-  reset() { this.net?.reset(); this.p = 0; this.ps = []; this.a = []; this.T = 0; this.Ts = []; this.w = this.last = this.wait = null; this.base = -1.2; this.h = -1.2; this.lowAt = null; this.firedAt = this.sayT = this.no = -9; this.after = null; this.freeAt = -9; this.say = ''; this.finish = 0; this.view = 'front'; this.set('idle'); }
+  constructor({ hand = 'right', onState, onSwing, net = null } = {}) { this.net = net; this.ease = 1; this.own = this.learn = null; this.hand = hand; this.onState = onState; this.onSwing = onSwing; this.known = []; this.placed = false; this.reset(); }
+  reset() { this.placed = false; this.spot = []; this.spotC = 0; this.offAt = null; this.okAt = -9; this.unseen = ''; this.net?.reset(); this.p = 0; this.ps = []; this.a = []; this.T = 0; this.Ts = []; this.w = this.last = this.wait = null; this.base = -1.2; this.h = -1.2; this.lowAt = null; this.firedAt = this.sayT = this.no = -9; this.after = null; this.freeAt = -9; this.say = ''; this.finish = 0; this.view = 'front'; this.set('idle'); }
   set(s) { if (s === this.state) return; this.state = s; this.onState?.(s); }
 
   /* what a full swing of this player reads as. Starts from real golfers' footage, then follows the player */
@@ -44,6 +45,17 @@ export class GolfSwing {
   get hint() { return this.say; }
   tell(s, t) { if (s === this.say || s && this.say && t - this.sayT < .5) return; this.say = s; this.sayT = t; }
 
+  /* Is the player in position? Head, shoulders and hips in the picture, standing in one spot for half a second. Somebody walking in, walking off or half out of the picture moves nothing and hits nothing.
+     The feet are not asked for: a laptop on a table rarely sees them. A swing under way is given more room, because the body turns and sways */
+  position(s, lm, asp, t) {
+    const v = i => lm[i].visibility ?? 1, hx = (lm[23].x + lm[24].x) / 2, hy = (lm[23].y + lm[24].y) / 2, S = this.state, busy = S === 'back' || S === 'top' || S === 'down' || S === 'impact' || S === 'through';
+    this.unseen = v(0) < .4 || lm[0].y < -.02 || s.sh < .4 ? 'head' : Math.min(v(23), v(24)) < .35 || hy > .975 ? 'hips' : Math.min(lm[11].x, lm[12].x, hx) < .07 || Math.max(lm[11].x, lm[12].x, hx) > .93 ? 'edge' : ''; const ok = !this.unseen;
+    const q = { t, ok, c: (s.cx + hx) / 2 * asp, n: s.span }, a = this.spot; a.push(q); while (a[0].t < t - .7) a.shift(); if (ok) this.okAt = t;
+    const near = a.filter(o => o.t > t - .55), cs = near.map(o => o.c), ns = near.map(o => o.n), sway = (Math.max(...cs) - Math.min(...cs)) / s.T;
+    if (!this.placed) { if (near.length > 3 && t - near[0].t > .4 && near.every(o => o.ok) && sway < R.still && Math.min(...ns) > Math.max(...ns) * .7) { this.placed = true; this.spotC = median(cs); this.spotT = s.T; this.offAt = null; } return; }
+    const off = Math.abs(q.c - this.spotC) / s.T; if (!busy) { this.spotC += (q.c - this.spotC) * .03; this.spotT += (s.T - this.spotT) * .01; } /* coming closer or backing away changes the size */ const grown = Math.max(s.T / this.spotT, this.spotT / s.T); if (off > (busy ? R.awayBusy : R.away) || grown > (busy ? 1.35 : 1.18)) this.offAt ??= t; else this.offAt = null;
+    if (t - this.okAt > (busy ? .5 : .3) || this.offAt !== null && t - this.offAt > (busy ? .25 : .12) || !busy && sway > R.walk) { this.placed = false; this.spot = []; if (S !== 'impact' && S !== 'through') this.drop(); }
+  }
   /* one camera picture. Send { t } alone when nobody was found */
   push(sample) {
     const t = sample?.t; if (!(t >= 0)) return;
@@ -53,10 +65,12 @@ export class GolfSwing {
     const p = this.last; this.last = s; this.a.push(s); while (this.a[0].t < t - 6) this.a.shift();
     /* somebody else stepped in, or the player walked: start again */
     if (p && this.state !== 'through' && this.state !== 'impact' && Math.abs(s.cx - p.cx) > (.6 + 3 * (t - p.t)) * s.T * s.wide) this.drop();
-    this.h = s.h; this.settled(s, t);
+    this.h = s.h; this.settled(s, t); this.position(s, sample.lm, sample.asp || 1.78, t);
+    /* hands well apart for three pictures hold no club */
+    if ((this.state === 'back' || this.state === 'top') && this.w && this.a.length > 2 && this.a.slice(-3).every(o => o.gap > R.apartNow)) this.drop();
     if (this.net) { /* hands that have hardly moved for a second can't have swung: no need to ask */ let lo = s.h, hi = s.h; for (let i = this.a.length - 1; i >= 0 && this.a[i].t > t - 1.2; i--) { lo = Math.min(lo, this.a[i].h); hi = Math.max(hi, this.a[i].h); } this.p = this.net.push(t, sample.lm, sample.asp, hi - lo > .3); this.ps.push({ t, p: this.p }); while (this.ps[0].t < t - .2) this.ps.shift(); }
     if (this.learn) { const g = this.learn.got, q = g[g.length - 1]; if (q && t - q.t < .3) q.p = Math.max(q.p, this.p); else if (g.length >= this.learn.n) this.settle(); }
-    this.step(s, t); if (this.net && this.p >= this.need(R.hi) && !this.wait && this.state !== 'impact' && this.state !== 'through' && t - this.firedAt > R.again) this.trust(s, t);
+    this.step(s, t); if (this.net && this.placed && this.p >= this.need(R.hi) && !this.wait && this.state !== 'impact' && this.state !== 'through' && t - this.firedAt > R.again) this.trust(s, t);
     this.advise(s, sample.lm);
   }
   /* the surest the learned reader has been in the last moment, and what it takes. A player who has done the practice swings gets their own mark */
@@ -81,7 +95,7 @@ export class GolfSwing {
     const T = this.T, up = i => (sy - Math.min(lm[i].y, 1.02)) / T, l = up(15), r = up(16), kl = v(15) ** 2 + .05, kr = v(16) ** 2 + .05;
     /* both hands hold one club. Where they disagree a lot, believe the one that is seen better */
     const gap = Math.hypot((lm[15].x - lm[16].x) * 1.6, lm[15].y - lm[16].y) / T, h = Math.abs(l - r) > .6 && Math.max(kl, kr) > 2 * Math.min(kl, kr) ? (kl > kr ? l : r) : (l * kl + r * kr) / (kl + kr);
-    const out = lm[15].y > .985 && lm[16].y > .985; return { t, h, l, r, gap, cx, sy, T, wide: .6, out, floor: (sy - 1) / T, vis: Math.max(v(15), v(16)), both: Math.min(v(15), v(16)), sh: Math.min(v(11), v(12)), width: Math.abs(lm[11].x - lm[12].x) * 1.78 / T, nose: lm[0].y };
+    const out = lm[15].y > .985 && lm[16].y > .985; return { t, h, l, r, gap, span, cx, sy, T, wide: .6, out, floor: (sy - 1) / T, vis: Math.max(v(15), v(16)), both: Math.min(v(15), v(16)), sh: Math.min(v(11), v(12)), width: Math.abs(lm[11].x - lm[12].x) * 1.78 / T, nose: lm[0].y };
   }
   /* the hands are low: at the ball, or below the picture */
   isLow(s) { return s.h < R.low || s.out && s.h < -.35; }
@@ -95,6 +109,7 @@ export class GolfSwing {
       if (t - q.t > R.rise2In) { this.wait = null; this.lowAt = t - R.ready; this.set('idle'); } return;
     }
     if (S === 'idle') {
+      if (!this.placed) { this.lowAt = null; return; }
       if (!this.isLow(s)) { this.lowAt = null; return; } this.lowAt ??= t; if (t - this.lowAt < R.ready || t - this.no < .3) return;
       this.set('address');
     }
@@ -149,14 +164,14 @@ export class GolfSwing {
     const gone = this.last ? t - this.last.t : 9, w = this.w;
     if (this.state === 'impact' || this.state === 'through') { this.finish = clamp((t - this.firedAt) / R.finish, 0, 1); if (this.finish >= 1) this.drop(); return; }
     if (this.state === 'down' && w && w.a.length > 2) { const q = w.a[w.a.length - 1], p = w.a[w.a.length - 2], v = (q.h - p.h) / (q.t - p.t); if (v < -2 && q.h + v * (t - q.t) <= this.base + .1) { const hit = q.t + (this.base + .1 - q.h) / v; w.a.push({ ...q, t, h: this.base }); return this.arrive(t, hit); } }
-    if (gone > R.lost && this.state !== 'idle') this.drop(); if (this.state === 'idle' && gone > .6) this.tell('Stand Where The Camera Can See You', t);
+    if (gone > R.lost) { this.placed = false; this.spot = []; if (this.state !== 'idle') this.drop(); } if (this.state === 'idle' && gone > .6) this.tell('Stand Where The Camera Can See You', t);
   }
   drop() { this.w = this.wait = null; this.lowAt = null; this.finish = 0; this.set('idle'); }
 
   /* one plain sentence for the player */
   advise(s, lm) {
     const t = s.t; if (this.state !== 'idle' || t - this.firedAt < 1.6) return this.tell('', t);
-    if (s.sh < .3) return this.tell('Stand Where The Camera Can See You', t); if (s.nose < -.03 || s.T > .75) return this.tell('Step Back A Little', t);
-    if (s.cx < .1 || s.cx > .9) return this.tell('Move To The Middle', t); if (!this.isLow(s)) return this.tell('Lower Your Hands To The Ball', t); this.tell('Hold Still For A Moment', t);
+    if (s.sh < .3) return this.tell('Stand Where The Camera Can See You', t); if (s.nose < -.03 || s.T > .75 || this.unseen === 'hips') return this.tell('Step Back Until Your Hips Show', t);
+    if (s.cx < .1 || s.cx > .9) return this.tell('Move To The Middle', t); if (!this.placed) return this.tell('Stand Still At The Ball', t); if (!this.isLow(s)) return this.tell('Lower Your Hands To The Ball', t); this.tell('Hold Still For A Moment', t);
   }
 }
