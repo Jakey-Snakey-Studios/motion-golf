@@ -18,7 +18,7 @@ import { createStage } from './stage.js';
 import { loadOutfield, createOutfield } from './outfield.js';
 import { createClub } from './club.js';
 import { createHands, Aim } from './hands.js';
-import { openWebcam, builtIn, setSpeed } from './webcam.js'; import { CamRate } from './camrate.js';
+import { openWebcam, builtIn } from './webcam.js'; import { CamRate } from './camrate.js';
 import { CREDITS } from './credits.js';
 
 const Q = new URLSearchParams(location.search), TEST = Q.has('test'), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), $ = id => document.getElementById(id);
@@ -199,7 +199,7 @@ async function openCam(say) {
   if (video.srcObject?.getVideoTracks()[0]?.readyState === 'live' && marker) return true;
   say('Starting The Webcam'); let st = null;
   try {
-    st = await openWebcam(); video.srcObject = st; lastV = -1; steady.reset(); rate.reset(); slowed = 0; body.reset(); { const name = st.getVideoTracks()[0].label || 'camera'; if (name !== camName) { camName = name; if (!cams[name] && old && builtIn(name)) { cams[name] = old; old = null; } body.calibrate(cams[name]); track.asked = false; } } await video.play();
+    st = await openWebcam(); video.srcObject = st; lastV = -1; steady.reset(); rate.reset(); told = false; body.reset(); { const name = st.getVideoTracks()[0].label || 'camera'; if (name !== camName) { camName = name; if (!cams[name] && old && builtIn(name)) { cams[name] = old; old = null; } body.calibrate(cams[name]); track.asked = false; } } await video.play();
     st.getVideoTracks()[0].addEventListener('ended', () => { if (video.srcObject !== st) return; track.lm = null; hands.off(); body.reset(); if (hud.mode === 'cam') hud.camera('Lost'); });
     say('Loading Swing Tracking'); if (!mini) { /* everything of his is made ready here, behind the loading words, or the first swing pays for it. The draw puts the range back before anyone sees the warm-up */ const g = await (await import('./golfer.js')).createGolfer(R); await g.warm(); draw(0); mini = g; }
     if (!marker) {
@@ -215,9 +215,9 @@ function pump(now, meta) {
   video.requestVideoFrameCallback(pump); if (asleep || video.readyState < 2 || video.currentTime === lastV) return; lastV = video.currentTime;
   const t = meta?.mediaTime ?? performance.now() / 1000; rate.shot(t); marker.look(video, t);
 }
-/* the check at the start of the game: how fast the camera is and how much of it the tracking can read. The pointer is set to match, and a camera that is too fast for this computer is slowed down */
-const rate = new CamRate(); let slowed = 0;
-function match(t) { rate.read(t); hands.gap = rate.gap; const n = slowed < 2 ? rate.better : 0; if (n) { slowed++; console.info(`camera ${rate.fps.toFixed(0)}, read ${rate.reads.toFixed(0)}: asking for ${n}`); rate.reset(); setSpeed(video.srcObject, n); } }
+/* the check at the start of the game: how fast the camera is and how much of it the tracking can read. The pointer is set to match */
+const rate = new CamRate(); let told = false;
+function match(t) { rate.read(t); hands.gap = rate.gap; if (!told && rate.ready) { told = true; console.info(`camera ${rate.fps.toFixed(0)} a second, read ${rate.reads.toFixed(0)}, pointer matched`); } }
 /* one camera picture: menus first, then the pause sign, then the swing. Times are when the camera took it */
 const grab = new Grab(), steady = new Steady();
 function onPose(lm, wl, t, hand) {
