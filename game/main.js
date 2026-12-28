@@ -18,7 +18,7 @@ import { createStage } from './stage.js';
 import { loadOutfield, createOutfield } from './outfield.js';
 import { createClub } from './club.js';
 import { createHands, Aim } from './hands.js';
-import { openWebcam } from './webcam.js';
+import { openWebcam, builtIn } from './webcam.js';
 import { CREDITS } from './credits.js';
 
 const Q = new URLSearchParams(location.search), TEST = Q.has('test'), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), $ = id => document.getElementById(id);
@@ -38,8 +38,8 @@ addEventListener('resize', size);
 const G = { phase: 'load', club: '7i', t: 0, shot: null, wait: 0, next: 0, seed: 0 }, look = { yaw: 0, pitch: PITCH, wy: 0, wp: PITCH, drag: null, back: false }, history = [];
 const saved = (() => { try { return JSON.parse(localStorage.getItem('motion-golf-swing')) || {}; } catch { return {}; } })();
 /* every camera sees the player from its own place, so each one keeps its own practice swings */
-const cams = saved.cams && typeof saved.cams === 'object' ? saved.cams : {}; let camName = '';
-const keep = () => { try { localStorage.setItem('motion-golf-swing', JSON.stringify({ mouse: mouse.toJSON(), cams: Object.assign(cams, camName && { [camName]: body.toJSON() }) })); } catch { /* private window: nothing to keep */ } };
+const cams = saved.cams && typeof saved.cams === 'object' ? saved.cams : {}; let camName = '', old = saved.cam ?? null; /* swings saved before that came from the laptop's own camera: they wait for it */
+const keep = () => { try { localStorage.setItem('motion-golf-swing', JSON.stringify({ mouse: mouse.toJSON(), cams: Object.assign(cams, camName && { [camName]: body.toJSON() }), ...(old && { cam: old }) })); } catch { /* private window: nothing to keep */ } };
 /* face down the range again, the short way round, however many times the player has turned */
 const AIM_MAX = .36, aim = { to: 0, at: 0 };
 /* + = left, radians. A new direction means a new ball */
@@ -184,7 +184,12 @@ function marking() {
   const a = aim.at, p = spot?.at ?? onScreen(BALL[0] - Math.sin(a) * 100, 1, BALL[2] - Math.cos(a) * 100); if (!p) return; const d = Math.round(aim.to * 57.3), t = spot ? `${spot.name} Target` : d ? `${Math.abs(d)}\u00b0 ${d > 0 ? 'Left' : 'Right'}` : 'Straight';
   mark.style.transform = `translate(${p[0].toFixed(1)}px,${(p[1] - H * .03).toFixed(1)}px)`; if (mark.firstChild.textContent !== t) mark.firstChild.textContent = t;
 }
-async function webcam(say) { try { return await (opening ||= openCam(say)); } finally { opening = null; } }
+/* shut counts the times the camera was switched off: a start that was cut off by that is made again for whoever still wants the webcam */
+let shut = 0, from = 0; const live = () => video.srcObject?.getVideoTracks()[0]?.readyState === 'live', start = say => { if (!opening) { from = shut; opening = openCam(say).finally(() => { opening = null; }); } return opening; };
+async function webcam(say) {
+  try { await start(say); } catch (e) { if (from === shut || want !== 'cam') throw e; }
+  if (!live() && want === 'cam') await start(say); if (want === 'cam' && !live()) throw new DOMException('The webcam stopped', 'NotReadableError'); return live();
+}
 /* the webcam starts with the game, so the hand works on the menu from the first moment. Only where the player has allowed the camera before: nobody is asked out of the blue */
 async function autoCam() {
   try { if ((await navigator.permissions.query({ name: 'camera' })).state !== 'granted') return; } catch { return; }
@@ -194,7 +199,7 @@ async function openCam(say) {
   if (video.srcObject?.getVideoTracks()[0]?.readyState === 'live' && marker) return true;
   say('Starting The Webcam'); let st = null;
   try {
-    st = await openWebcam(); video.srcObject = st; lastV = -1; body.reset(); { const name = st.getVideoTracks()[0].label || 'camera'; if (name !== camName) { camName = name; body.calibrate(cams[name]); track.asked = false; } } await video.play();
+    st = await openWebcam(); video.srcObject = st; lastV = -1; steady.reset(); body.reset(); { const name = st.getVideoTracks()[0].label || 'camera'; if (name !== camName) { camName = name; if (!cams[name] && old && builtIn(name)) { cams[name] = old; old = null; } body.calibrate(cams[name]); track.asked = false; } } await video.play();
     st.getVideoTracks()[0].addEventListener('ended', () => { if (video.srcObject !== st) return; track.lm = null; hands.off(); body.reset(); if (hud.mode === 'cam') hud.camera('Lost'); });
     say('Loading Swing Tracking'); if (!mini) { /* everything of his is made ready here, behind the loading words, or the first swing pays for it. The draw puts the range back before anyone sees the warm-up */ const g = await (await import('./golfer.js')).createGolfer(R); await g.warm(); draw(0); mini = g; }
     if (!marker) {
@@ -205,7 +210,7 @@ async function openCam(say) {
   } catch (e) { st?.getTracks().forEach(t => t.stop()); video.srcObject = null; throw e; }
 }
 /* mouse play needs no camera: switch it off, light and all */
-function closeCam() { marker?.drop(); video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; track.lm = null; hands.off(); body.reset(); }
+function closeCam() { shut++; marker?.drop(); video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; track.lm = null; hands.off(); body.reset(); }
 function pump(now, meta) {
   video.requestVideoFrameCallback(pump); if (asleep || video.readyState < 2 || video.currentTime === lastV) return; lastV = video.currentTime;
   marker.look(video, meta?.mediaTime ?? performance.now() / 1000);
