@@ -7,7 +7,7 @@ import { simulate, at } from './flight.js';
 import { TARGETS } from './ground.js';
 import { MouseSwing } from './mouse.js';
 import { GolfSwing } from './golfswing.js';
-import { SwingView } from './smooth.js';
+import { SwingView } from './smooth.js'; import { Steady } from './steady.js';
 import { Turn } from './turn.js';
 import { Grab, open as opened, around } from './grab.js';
 import { rebuild } from './replay.js';
@@ -37,7 +37,9 @@ addEventListener('resize', size);
 /* ---------- state ---------- */
 const G = { phase: 'load', club: '7i', t: 0, shot: null, wait: 0, next: 0, seed: 0 }, look = { yaw: 0, pitch: PITCH, wy: 0, wp: PITCH, drag: null, back: false }, history = [];
 const saved = (() => { try { return JSON.parse(localStorage.getItem('motion-golf-swing')) || {}; } catch { return {}; } })();
-const keep = () => { try { localStorage.setItem('motion-golf-swing', JSON.stringify({ mouse: mouse.toJSON(), cam: body.toJSON() })); } catch { /* private window: nothing to keep */ } };
+/* every camera sees the player from its own place, so each one keeps its own practice swings */
+const cams = saved.cams && typeof saved.cams === 'object' ? saved.cams : {}; let camName = '';
+const keep = () => { try { localStorage.setItem('motion-golf-swing', JSON.stringify({ mouse: mouse.toJSON(), cams: Object.assign(cams, camName && { [camName]: body.toJSON() }) })); } catch { /* private window: nothing to keep */ } };
 /* face down the range again, the short way round, however many times the player has turned */
 const AIM_MAX = .36, aim = { to: 0, at: 0 };
 /* + = left, radians. A new direction means a new ball */
@@ -62,7 +64,7 @@ const rightHanded = () => hud.settings.hand !== 'left';
 
 /* ---------- swings ---------- */
 const mouse = new MouseSwing({ onState: s => swingState(s, 'mouse'), onSwing: s => swung(s) }).calibrate(saved.mouse);
-const turn = new Turn(), flow = new SwingView(), net = new SwingNet(WEIGHTS), body = new GolfSwing({ net, onState: s => swingState(s, 'cam'), onSwing: s => swung(s) }).calibrate(saved.cam);
+const turn = new Turn(), flow = new SwingView(), net = new SwingNet(WEIGHTS), body = new GolfSwing({ net, onState: s => swingState(s, 'cam'), onSwing: s => swung(s) });
 function swingState(s, from) {
   if (G.phase !== 'ready' || hud.busy || hud.mode !== from) return;
   if (s === 'address' || s === 'back') home();
@@ -121,7 +123,7 @@ const hud = createHud({
   },
   onPause: p => { if (p) { mouse.cancel(); body.reset(); const up = turn.point; turn.reset(); turn.point = up; body.sleep(); look.drag = null; A.duck(.35); } else A.duck(G.phase === 'fly' ? .55 : 1); },
   onSetting: (k, v) => { if (k === 'music' || k === 'sfx') A.setVol({ [k]: v }); if (k === 'hand') handed(v); if (k === 'units') tv(history[history.length - 1]); },
-  onMenu: () => { lookRound(false); plays++; want = ''; mouse.cancel(); body.reset(); out?.tracer.clear(); aim.to = 0; turn.reset(); if (S) teeUp(true); A.duck(1); home(); },
+  onMenu: () => { lookRound(false); plays++; want = ''; mouse.cancel(); body.reset(); out?.tracer.clear(); aim.to = 0; turn.reset(); if (S) teeUp(true); A.duck(1); home(); autoCam(); },
   onUi: n => { A.unlock(); A.ui(n); },
   onPractice: () => { lookRound(false); if (G.phase !== 'ready') { if (G.phase === 'fly') finish(); teeUp(true); } body.reset(); practice(); },
 });
@@ -183,11 +185,16 @@ function marking() {
   mark.style.transform = `translate(${p[0].toFixed(1)}px,${(p[1] - H * .03).toFixed(1)}px)`; if (mark.firstChild.textContent !== t) mark.firstChild.textContent = t;
 }
 async function webcam(say) { try { return await (opening ||= openCam(say)); } finally { opening = null; } }
+/* the webcam starts with the game, so the hand works on the menu from the first moment. Only where the player has allowed the camera before: nobody is asked out of the blue */
+async function autoCam() {
+  try { if ((await navigator.permissions.query({ name: 'camera' })).state !== 'granted') return; } catch { return; }
+  if (hud.screen !== 'menu' || want) return; try { await webcam(() => {}); } catch (e) { console.info('no webcam at the start:', e.name); } if (want === 'mouse') closeCam();
+}
 async function openCam(say) {
   if (video.srcObject?.getVideoTracks()[0]?.readyState === 'live' && marker) return true;
   say('Starting The Webcam'); let st = null;
   try {
-    st = await openWebcam(); video.srcObject = st; lastV = -1; body.reset(); await video.play();
+    st = await openWebcam(); video.srcObject = st; lastV = -1; body.reset(); { const name = st.getVideoTracks()[0].label || 'camera'; if (name !== camName) { camName = name; body.calibrate(cams[name]); track.asked = false; } } await video.play();
     st.getVideoTracks()[0].addEventListener('ended', () => { if (video.srcObject !== st) return; track.lm = null; hands.off(); body.reset(); if (hud.mode === 'cam') hud.camera('Lost'); });
     say('Loading Swing Tracking'); if (!mini) { /* everything of his is made ready here, behind the loading words, or the first swing pays for it. The draw puts the range back before anyone sees the warm-up */ const g = await (await import('./golfer.js')).createGolfer(R); await g.warm(); draw(0); mini = g; }
     if (!marker) {
@@ -204,11 +211,13 @@ function pump(now, meta) {
   marker.look(video, meta?.mediaTime ?? performance.now() / 1000);
 }
 /* one camera picture: menus first, then the pause sign, then the swing. Times are when the camera took it */
-const grab = new Grab();
+const grab = new Grab(), steady = new Steady();
 function onPose(lm, wl, t, hand) {
   track.lm = lm || null; const asp = video.videoWidth / video.videoHeight || 4 / 3, was = hud.root() || roam.on || reaching(); const click = hand !== undefined && grab.push(hand ? opened(hand) : null); if (hand) hands.shut(grab.closed); hands.push(lm, asp, performance.now() / 1000, click);
   /* the next picture brings the hand up close, while there is one to look at */
   if (marker) { const on = was && hands.up && lm; marker.crop = on ? around(lm, hands.side, body.T || .3, video.videoWidth || 1280, video.videoHeight || 720) : null; if (!on) { grab.reset(); hands.shut(false); } } /* the hand went down: back to the ball */ if (was && turn.point && !hands.up) turn.lowered();
+  /* the pointer takes every picture; the swing gets them at an even 30 a second, however fast the camera is */
+  const even = steady.push(t, lm, wl); if (!even) return; ({ t, lm, wl } = even);
   if (lm) { track.seen = T; /* the figure only moves for a player who is in position, not for one on the way in or out */ if (body.placed) mini?.seen(); }
   if (hud.busy || hud.mode !== 'cam') { upSince = 0; return; }
   if (lm && apartUp(lm)) { upSince ||= t; if (t - upSince > .8) { upSince = 0; body.reset(); hud.pause(); return; } } else upSince = 0;
@@ -313,7 +322,7 @@ async function boot() {
   teeUp(true); size(); hud.progress(.93, 'Warming Up'); camera(1); await R.compileAsync(scene, cam);
   /* draw once in every direction behind the loading screen, so the first look round does not stutter */
   for (let i = 0; i < 6; i++) { look.yaw = look.wy = i * 1.0472; step(.001); draw(.001); await new Promise(r => setTimeout(r)); } look.yaw = look.wy = 0;
-  hud.progress(1); if (Q.has('cap')) least = 1000 / Number(Q.get('cap')) - 1; last = performance.now(); requestAnimationFrame(loop); if (SHOW) { document.body.classList.add('show'); hud.show('play'); document.documentElement.classList.remove('sc-wait'); } else hud.show('menu');
+  hud.progress(1); if (Q.has('cap')) least = 1000 / Number(Q.get('cap')) - 1; last = performance.now(); requestAnimationFrame(loop); if (SHOW) { document.body.classList.add('show'); hud.show('play'); document.documentElement.classList.remove('sc-wait'); } else { hud.show('menu'); autoCam(); }
 }
 if (TEST) window.T = { roam, lookRound, goSpot, set cap(ms) { least = ms; }, flow, turn, aim, setAim, hands, flags, grab, get marker() { return marker; }, replay, G, look, hud, mouse, body, R, cam, scene, cpu, track, history, onPose, A, get S() { return S; }, get out() { return out; }, get club() { return club; }, get mini() { return mini; }, step, draw, finish, teeUp, swing: s => swung({ power: 1, path: 0, face: 0, tempo: 3, source: hud.mode, ...s }) };
 boot().catch(e => { console.error(e); hud.fail('The range could not load. Check your connection, then try again.'); });
