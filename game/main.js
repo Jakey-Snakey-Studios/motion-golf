@@ -18,7 +18,7 @@ import { createStage } from './stage.js';
 import { loadOutfield, createOutfield } from './outfield.js';
 import { createClub } from './club.js';
 import { createHands, Aim } from './hands.js';
-import { openWebcam, builtIn } from './webcam.js';
+import { openWebcam, builtIn, setSpeed } from './webcam.js'; import { CamRate } from './camrate.js';
 import { CREDITS } from './credits.js';
 
 const Q = new URLSearchParams(location.search), TEST = Q.has('test'), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), $ = id => document.getElementById(id);
@@ -199,11 +199,11 @@ async function openCam(say) {
   if (video.srcObject?.getVideoTracks()[0]?.readyState === 'live' && marker) return true;
   say('Starting The Webcam'); let st = null;
   try {
-    st = await openWebcam(); video.srcObject = st; lastV = -1; steady.reset(); body.reset(); { const name = st.getVideoTracks()[0].label || 'camera'; if (name !== camName) { camName = name; if (!cams[name] && old && builtIn(name)) { cams[name] = old; old = null; } body.calibrate(cams[name]); track.asked = false; } } await video.play();
+    st = await openWebcam(); video.srcObject = st; lastV = -1; steady.reset(); rate.reset(); slowed = 0; body.reset(); { const name = st.getVideoTracks()[0].label || 'camera'; if (name !== camName) { camName = name; if (!cams[name] && old && builtIn(name)) { cams[name] = old; old = null; } body.calibrate(cams[name]); track.asked = false; } } await video.play();
     st.getVideoTracks()[0].addEventListener('ended', () => { if (video.srcObject !== st) return; track.lm = null; hands.off(); body.reset(); if (hud.mode === 'cam') hud.camera('Lost'); });
     say('Loading Swing Tracking'); if (!mini) { /* everything of his is made ready here, behind the loading words, or the first swing pays for it. The draw puts the range back before anyone sees the warm-up */ const g = await (await import('./golfer.js')).createGolfer(R); await g.warm(); draw(0); mini = g; }
     if (!marker) {
-      const { createTracker } = await import('./tracker.js'); marker = await createTracker({ page: Q.has('onpage'), onPose: (lm, wl, t, hand) => { track.ms = marker.ms; track.n++; if (video.srcObject && !asleep) onPose(lm, wl, t, hand); } }); track.on = marker.on; await marker.palm?.();
+      const { createTracker } = await import('./tracker.js'); marker = await createTracker({ page: Q.has('onpage'), onPose: (lm, wl, t, hand) => { track.ms = marker.ms; track.n++; if (video.srcObject && !asleep) { match(t); onPose(lm, wl, t, hand); } } }); track.on = marker.on; await marker.palm?.();
       pump();
     }
     return true;
@@ -213,12 +213,15 @@ async function openCam(say) {
 function closeCam() { shut++; marker?.drop(); video.srcObject?.getTracks().forEach(t => t.stop()); video.srcObject = null; track.lm = null; hands.off(); body.reset(); }
 function pump(now, meta) {
   video.requestVideoFrameCallback(pump); if (asleep || video.readyState < 2 || video.currentTime === lastV) return; lastV = video.currentTime;
-  marker.look(video, meta?.mediaTime ?? performance.now() / 1000);
+  const t = meta?.mediaTime ?? performance.now() / 1000; rate.shot(t); marker.look(video, t);
 }
+/* the check at the start of the game: how fast the camera is and how much of it the tracking can read. The pointer is set to match, and a camera that is too fast for this computer is slowed down */
+const rate = new CamRate(); let slowed = 0;
+function match(t) { rate.read(t); hands.gap = rate.gap; const n = slowed < 2 ? rate.better : 0; if (n) { slowed++; console.info(`camera ${rate.fps.toFixed(0)}, read ${rate.reads.toFixed(0)}: asking for ${n}`); rate.reset(); setSpeed(video.srcObject, n); } }
 /* one camera picture: menus first, then the pause sign, then the swing. Times are when the camera took it */
 const grab = new Grab(), steady = new Steady();
 function onPose(lm, wl, t, hand) {
-  track.lm = lm || null; const asp = video.videoWidth / video.videoHeight || 4 / 3, was = hud.root() || roam.on || reaching(); const click = hand !== undefined && grab.push(hand ? opened(hand) : null); if (hand) hands.shut(grab.closed); hands.push(lm, asp, performance.now() / 1000, click);
+  track.lm = lm || null; const asp = video.videoWidth / video.videoHeight || 4 / 3, was = hud.root() || roam.on || reaching(); const click = hand !== undefined && grab.push(hand ? opened(hand) : null); if (hand) hands.shut(grab.closed); hands.push(lm, asp, t, click);
   /* the next picture brings the hand up close, while there is one to look at */
   if (marker) { const on = was && hands.up && lm; marker.crop = on ? around(lm, hands.side, body.T || .3, video.videoWidth || 1280, video.videoHeight || 720) : null; if (!on) { grab.reset(); hands.shut(false); } } /* the hand went down: back to the ball */ if (was && turn.point && !hands.up) turn.lowered();
   /* the pointer takes every picture; the swing gets them at an even 30 a second, however fast the camera is */
@@ -329,5 +332,5 @@ async function boot() {
   for (let i = 0; i < 6; i++) { look.yaw = look.wy = i * 1.0472; step(.001); draw(.001); await new Promise(r => setTimeout(r)); } look.yaw = look.wy = 0;
   hud.progress(1); if (Q.has('cap')) least = 1000 / Number(Q.get('cap')) - 1; last = performance.now(); requestAnimationFrame(loop); if (SHOW) { document.body.classList.add('show'); hud.show('play'); document.documentElement.classList.remove('sc-wait'); } else { hud.show('menu'); autoCam(); }
 }
-if (TEST) window.T = { roam, lookRound, goSpot, set cap(ms) { least = ms; }, flow, turn, aim, setAim, hands, flags, grab, get marker() { return marker; }, replay, G, look, hud, mouse, body, R, cam, scene, cpu, track, history, onPose, A, get S() { return S; }, get out() { return out; }, get club() { return club; }, get mini() { return mini; }, step, draw, finish, teeUp, swing: s => swung({ power: 1, path: 0, face: 0, tempo: 3, source: hud.mode, ...s }) };
+if (TEST) window.T = { rate, roam, lookRound, goSpot, set cap(ms) { least = ms; }, flow, turn, aim, setAim, hands, flags, grab, get marker() { return marker; }, replay, G, look, hud, mouse, body, R, cam, scene, cpu, track, history, onPose, A, get S() { return S; }, get out() { return out; }, get club() { return club; }, get mini() { return mini; }, step, draw, finish, teeUp, swing: s => swung({ power: 1, path: 0, face: 0, tempo: 3, source: hud.mode, ...s }) };
 boot().catch(e => { console.error(e); hud.fail('The range could not load. Check your connection, then try again.'); });

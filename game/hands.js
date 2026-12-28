@@ -8,11 +8,13 @@ export class Aim {
   static spot(lm, aspect, side, least = 0) { const w = Math.max(.02, least, Math.abs(lm[11].x - lm[12].x) * aspect), a = lm[side > 0 ? 16 : 15]; return place({ x: ((lm[11].x + lm[12].x) / 2 - a.x) * aspect / w, y: ((lm[11].y + lm[12].y) / 2 - a.y) / w }, side); }
   constructor() { this.reset(); }
   reset() { this.up = false; this.side = 0; this.w = 0; this.p = null; this.t = 0; this.lost = 0; }
+  /* gap: seconds between two readings, measured by camrate.js. More readings mean less shake to hide, so the pointer follows the hand more closely on a fast camera (k) */
+  gap = 1 / 30;
   /* lm: picture landmarks (not mirrored: the player's right is the smaller x), aspect: picture width / height, t: seconds */
   push(lm, aspect, t, least = 0) {
-    const vis = i => (lm[i].visibility ?? 1) > .5, dt = clamp(t - this.t, .001, .2); this.t = t;
+    const vis = i => (lm[i].visibility ?? 1) > .5, dt = t > this.t ? clamp(t - this.t, .004, .2) : this.gap, k = Math.min(2, Math.max(1, Math.sqrt(1 / 30 / this.gap))); this.t = t;
     if (!vis(11) || !vis(12)) return this.miss(dt);
-    const w = Math.max(.02, /* side-on the shoulders look narrow: least keeps the hand from racing about */ least, Math.abs(lm[11].x - lm[12].x) * aspect); this.w = this.w ? this.w + (w - this.w) * (w > this.w ? .08 : .03) : w;
+    const w = Math.max(.02, /* side-on the shoulders look narrow: least keeps the hand from racing about */ least, Math.abs(lm[11].x - lm[12].x) * aspect); this.w = this.w ? this.w + (w - this.w) * (1 - Math.exp(-dt * (w > this.w ? 2.5 : .9))) : w;
     const cx = (lm[11].x + lm[12].x) / 2, cy = (lm[11].y + lm[12].y) / 2, of = i => ({ x: (cx - lm[i].x) * aspect / this.w, y: (cy - lm[i].y) / this.w, ok: (lm[i].visibility ?? 1) > .4 && lm[i].y < 1.03 });
     const R = of(16), L = of(15), at = s => s > 0 ? R : L;
     /* the higher hand leads, and keeps the lead until it goes down */
@@ -20,7 +22,7 @@ export class Aim {
     this.lost = 0; const h = at(this.side), raw = place(h, this.side);
     if (!this.p) return this.p = { ...raw, vx: 0, vy: 0 };
     /* steady when slow, quick when fast */
-    for (const k of ['x', 'y']) { const v = (raw[k] - this.p[k]) / dt, s = this.p['v' + k] += (v - this.p['v' + k]) * (1 - Math.exp(-dt * 14)), a = 1 - Math.exp(-dt * 6.28 * (1 + Math.abs(s) * 5)); this.p[k] += (raw[k] - this.p[k]) * a; }
+    for (const q of ['x', 'y']) { const v = (raw[q] - this.p[q]) / dt, s = this.p['v' + q] += (v - this.p['v' + q]) * (1 - Math.exp(-dt * 14)), a = 1 - Math.exp(-dt * 6.28 * k * (1 + Math.abs(s) * 5)); this.p[q] += (raw[q] - this.p[q]) * a; }
     return this.p;
   }
   /* a blurred picture or two is normal, so keep the last spot for a moment */
@@ -72,7 +74,7 @@ export function createHands({ root, skip = [], onAim = () => {}, onPress = () =>
   /* call once for every drawn frame: moves the pointer smoothly between camera pictures */
   function tick(dt) { const q = glide.tick(goal, dt, (performance.now() - goalAt) / 1000); if (q) el.style.transform = `translate(${(q.x * innerWidth).toFixed(1)}px,${(q.y * innerHeight).toFixed(1)}px)`; }
   function push(lm, aspect, t, grab = false) {
-    const r = root(); if (!r) return off(); const dt = clamp(t - last, 0, .1); last = t;
+    const r = root(); if (!r) return off(); const dt = clamp(t - last, 0, .1); last = t; if (t < seen) seen = t;
     /* a new screen opens above the pointer, so lift the pointer back on top of it */
     if (r !== at) { at = r; el.classList.remove('rising'); light(null); dwell.fresh(); top(el, false); top(tip, false); shown = ''; }
     const p = lm ? aim.push(lm, aspect, t, size()) : aim.miss(dt); if (lm) seen = t;
@@ -85,7 +87,7 @@ export function createHands({ root, skip = [], onAim = () => {}, onPress = () =>
     const spots = over || slides ? [] : extra(); for (const q of spots) boxes.push(q);
     const o = dwell.push({ x, y }, boxes, dt); if (grab && !o.press) { const k = dwell.grab(dwell.clock); if (k !== null && boxes.some(q => q.key === k)) { o.key = k; o.press = true; } } say(''); top(el, true); el.style.setProperty('--k', o.k); if (art) el.classList.toggle('left', aim.side < 0); el.classList.toggle('slide', slides); const b = all.get(o.key) || null, spot = spots.find(q => q.key === o.key); light(over || b); onSpot(spot ?? null); if (o.press) { el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit'); if (spot) spot.press(); else b.click(); onPress(); } return true;
   }
-  return { push, off, rising, tick, get p() { return aim.p; }, get over() { return lit; }, get up() { return aim.up; }, get side() { return aim.side; }, shut(on) { el.classList.toggle('shut', on); } };
+  return { push, off, rising, tick, set gap(s) { aim.gap = s; }, get p() { return aim.p; }, get over() { return lit; }, get up() { return aim.up; }, get side() { return aim.side; }, shut(on) { el.classList.toggle('shut', on); } };
 }
 /* true when both arms are coming up together, close to the body: the pause sign, not a bowling swing with the other arm out for balance */
 export class Twin {
