@@ -185,10 +185,10 @@ function marking() {
   mark.style.transform = `translate(${p[0].toFixed(1)}px,${(p[1] - H * .03).toFixed(1)}px)`; if (mark.firstChild.textContent !== t) mark.firstChild.textContent = t;
 }
 /* shut counts the times the camera was switched off: a start that was cut off by that is made again for whoever still wants the webcam */
-let shut = 0, from = 0; const live = () => video.srcObject?.getVideoTracks()[0]?.readyState === 'live', start = say => { if (!opening) { from = shut; opening = openCam(say).finally(() => { opening = null; }); } return opening; };
+let shut = 0; const live = () => video.srcObject?.getVideoTracks()[0]?.readyState === 'live', start = say => { if (!opening) { const from = shut; opening = openCam(say).then(() => ({ cut: from !== shut }), e => ({ e, cut: from !== shut })).finally(() => { opening = null; }); } return opening; };
 async function webcam(say) {
-  try { await start(say); } catch (e) { if (from === shut || want !== 'cam') throw e; }
-  if (!live() && want === 'cam') await start(say); if (want === 'cam' && !live()) throw new DOMException('The webcam stopped', 'NotReadableError'); return live();
+  let r = await start(say); for (let i = 0; i < 3 && r.cut && !live() && want !== 'mouse'; i++) r = await start(say);
+  if (live()) return true; if (r.e && !r.cut) throw r.e; if (want === 'cam') throw new DOMException('The webcam stopped', 'NotReadableError'); return false;
 }
 /* the webcam starts with the game, so the hand works on the menu from the first moment. Only where the player has allowed the camera before: nobody is asked out of the blue */
 async function autoCam() {
