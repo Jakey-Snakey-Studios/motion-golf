@@ -199,7 +199,7 @@ async function openCam(say) {
   if (video.srcObject?.getVideoTracks()[0]?.readyState === 'live' && marker) return true;
   say('Starting The Webcam'); let st = null;
   try {
-    st = await openWebcam(); video.srcObject = st; lastV = -1; steady.reset(); rate.reset(); pace.reset(); marker?.drop(); told = false; console.info("camera:", st.getVideoTracks()[0].label); body.reset(); { const name = st.getVideoTracks()[0].label || 'camera'; if (name !== camName) { camName = name; if (!cams[name] && old && builtIn(name)) { cams[name] = old; old = null; } body.calibrate(cams[name]); track.asked = false; } } await video.play();
+    st = await openWebcam(); video.srcObject = st; lastV = -1; steady.reset(); rate.reset(); pace.reset(true); marker?.drop(); told = false; console.info("camera:", st.getVideoTracks()[0].label); body.reset(); { const name = st.getVideoTracks()[0].label || 'camera'; if (name !== camName) { camName = name; if (!cams[name] && old && builtIn(name)) { cams[name] = old; old = null; } body.calibrate(cams[name]); track.asked = false; } } await video.play();
     st.getVideoTracks()[0].addEventListener('ended', () => { if (video.srcObject !== st) return; marker?.drop(); track.lm = null; hands.off(); body.reset(); if (hud.mode === 'cam') hud.camera('Lost'); });
     say('Loading Swing Tracking'); if (!mini) { /* everything of his is made ready here, behind the loading words, or the first swing pays for it. The draw puts the range back before anyone sees the warm-up */ const g = await (await import('./golfer.js')).createGolfer(R); await g.warm(); draw(0); mini = g; }
     if (!marker) {
